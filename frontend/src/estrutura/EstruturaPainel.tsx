@@ -13,7 +13,7 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
   const location = useLocation()
   const [collapsed, setCollapsed] = useState(localStorage.getItem('collectai-sidebar') === 'true')
   const [mobile, setMobile] = useState(false)
-  const [theme, setTheme] = useState(localStorage.getItem('collectai-theme') || 'dark')
+  const [theme, setTheme] = useState(localStorage.getItem('collectai-theme') || 'light')
   const [notifications, setNotifications] = useState<RecordItem[]>([])
   const [showNotifications, setShowNotifications] = useState(false)
   const [search, setSearch] = useState('')
