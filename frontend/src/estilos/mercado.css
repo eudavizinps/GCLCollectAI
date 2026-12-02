@@ -133,31 +133,6 @@ td a { color: var(--primary) }
 .notification-row:hover, .notification-row.unread { background: var(--soft) }
 .notification-dot { background: var(--primary) }
 
-/* ---------- login (split: marca à esquerda via fundo, cartão branco) ---------- */
-.login-page { color: var(--text-primary); background: radial-gradient(ellipse 60% 70% at 100% 0%, rgba(192, 132, 252, .28), transparent 60%), radial-gradient(ellipse 60% 70% at 0% 100%, rgba(124, 58, 237, .45), transparent 65%), linear-gradient(135deg, #130826, #1a0b36 55%, #3b1a7a) }
-.login-page::before, .login-page::after { border: 1px solid rgba(255, 255, 255, .12); background: transparent !important; box-shadow: 0 0 0 70px rgba(255, 255, 255, .025), 0 0 0 140px rgba(255, 255, 255, .02) }
-.login-page .login-card { background: #fff; border: 0; border-radius: 18px; box-shadow: 0 30px 80px rgba(10, 4, 20, .5); backdrop-filter: none; color: #1e1033 }
-.login-card-header .brand-logo.large strong { color: #1e1033 }
-.login-card-header .brand-logo.large strong span { color: var(--primary) }
-.login-card-header .brand-logo.large small { color: #6b5d80 }
-.login-card-header h1 { color: #1e1033; letter-spacing: -.03em }
-.login-card-header p { color: #6b5d80 }
-.login-page .login-field { color: #1e1033 }
-.login-field input { background: #f6f2fc; border-color: #ddd0ee; color: #1e1033; box-shadow: none; border-radius: 10px }
-.login-field input::placeholder { color: #9a8cb0 }
-.login-field input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(124, 58, 237, .18); background: #fff }
-.login-password-wrap button { color: #6b5d80 }
-.login-page .login-remember { color: #6b5d80 }
-.login-page .login-remember input { accent-color: var(--primary) }
-.login-page .login-options a { color: var(--primary) }
-.login-page .login-submit { background: linear-gradient(100deg, #5b21b6, #7c3aed); box-shadow: 0 8px 22px rgba(124, 58, 237, .38); border-radius: 10px }
-.login-benefits { background: #f6f2fc; border-color: #e6dcf3 }
-.login-benefits > div + div { border-left-color: #ddd0ee }
-.login-benefits svg { color: var(--primary) }
-.login-benefits strong { color: #1e1033 }
-.login-benefits small { color: #6b5d80 }
-.login-page .login-page-footer { color: #c4b0e8 }
-.login-page .error-banner { background: var(--bad-bg); color: var(--bad-fg) }
 .simple-auth { background: var(--background) }
 
 /* ---------- pesquisa de clientes ---------- */
