@@ -259,18 +259,18 @@ export function DashboardPage() {
                   >
                     <defs>
                       <linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#9955f6" stopOpacity={0.45} />
-                        <stop offset="100%" stopColor="#9955f6" stopOpacity={0} />
+                        <stop offset="0%" stopColor="#7c3aed" stopOpacity={0.45} />
+                        <stop offset="100%" stopColor="#7c3aed" stopOpacity={0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid stroke="#352449" vertical={false} />
-                    <XAxis dataKey="month" stroke="#a99dba" tickLine={false} />
-                    <YAxis stroke="#a99dba" tickLine={false} />
+                    <CartesianGrid stroke="#e0d4f2" vertical={false} />
+                    <XAxis dataKey="month" stroke="#6b5d80" tickLine={false} />
+                    <YAxis stroke="#6b5d80" tickLine={false} />
                     <Tooltip formatter={(value) => brl(Number(value))} />
                     <Area
                       type="monotone"
                       dataKey="value"
-                      stroke="#b77cff"
+                      stroke="#7c3aed"
                       strokeWidth={3}
                       fill="url(#chartGradient)"
                     />

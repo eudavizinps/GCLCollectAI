@@ -62,11 +62,11 @@ export function AnalyticsPage() {
                       value: Number(item.value),
                     }))}
                   >
-                    <CartesianGrid vertical={false} stroke="#352449" />
+                    <CartesianGrid vertical={false} stroke="#e0d4f2" />
                     <XAxis dataKey="month" />
                     <YAxis />
                     <Tooltip />
-                    <Bar dataKey="value" fill="#9955f6" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="value" fill="#7c3aed" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
@@ -82,11 +82,11 @@ export function AnalyticsPage() {
                     value: Number(item.value),
                   }))}
                 >
-                  <CartesianGrid vertical={false} stroke="#352449" />
+                  <CartesianGrid vertical={false} stroke="#e0d4f2" />
                   <XAxis dataKey="name" />
                   <YAxis />
                   <Tooltip />
-                  <Bar dataKey="value" fill="#6d32bb" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="value" fill="#c084fc" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

@@ -1,12 +1,12 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 :root {
   font-family: Inter, Arial, sans-serif;
-  --background: #090611; --background-secondary: #110b1e; --surface: #171024; --surface-elevated: #211532; --surface-hover: #2b1c40;
+  --background: #0d0818; --background-secondary: #130c22; --surface: #1a1130; --surface-elevated: #241840; --surface-hover: #2d1f52;
   --primary: #9955f6; --primary-dark: #6d32bb; --primary-light: #c39aff; --glow: #b77cff;
-  --text-primary: #f5f0ff; --text-secondary: #a99dba; --border: #352449;
-  --success: #22c55e; --warning: #f59e0b; --danger: #ef4444;
-  --gradient-primary: linear-gradient(135deg, #6d32bb, #9955f6 60%, #c39aff);
-  --shadow: 0 14px 40px rgba(3, 1, 11, .22); --radius: 16px;
+  --text-primary: #f3edff; --text-secondary: #b0a3c8; --border: #3a2a5c;
+  --success: #16a34a; --warning: #f59e0b; --danger: #ef4444;
+  --gradient-primary: linear-gradient(135deg, #6d32bb, #8b45e8 55%, #9955f6);
+  --shadow: 0 8px 24px rgba(10, 4, 20, .28); --radius: 14px;
   color: var(--text-primary); background: var(--background);
 }
-:root[data-theme="light"] { --background: #f5f1fb; --background-secondary: #eee6f8; --surface: #fff; --surface-elevated: #f9f5ff; --surface-hover: #eee4fb; --text-primary: #241334; --text-secondary: #675975; --border: #dfd0ef; --shadow: 0 14px 40px rgba(61, 28, 96, .1) }
+:root[data-theme="light"] { --background: #f6f2fc; --background-secondary: #fff; --surface: #fff; --surface-elevated: #faf7fe; --surface-hover: #f0e9fb; --primary: #7c3aed; --primary-dark: #5b21b6; --primary-light: #7c3aed; --text-primary: #1e1033; --text-secondary: #6b5d80; --border: #e6dcf3; --shadow: 0 1px 2px rgba(30, 16, 51, .05), 0 8px 24px rgba(30, 16, 51, .06) }

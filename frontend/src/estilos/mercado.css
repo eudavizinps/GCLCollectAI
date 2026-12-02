@@ -1,0 +1,240 @@
+/* Camada visual "mercado": SaaS de cobrança (azul corporativo, sidebar navy, cards limpos).
+   Carregada por último; sobrescreve o visual roxo anterior sem mudar estrutura nem comportamento. */
+
+:root {
+  --navy: #1a0b36; --navy-2: #2a1250; --navy-line: rgba(255, 255, 255, .08);
+  --accent: #c084fc; --ok-bg: #e7f8ef; --ok-fg: #0f8a4b; --warn-bg: #fff4de; --warn-fg: #b36b00;
+  --bad-bg: #fdecec; --bad-fg: #c62828; --info-bg: #efe6ff; --info-fg: #5b21b6; --mute-bg: #eef1f6; --mute-fg: #6b5d80;
+  --soft: rgba(124, 58, 237, .10); --ring: 0 0 0 3px rgba(124, 58, 237, .18);
+}
+:root[data-theme="dark"] {
+  --ok-bg: rgba(34, 197, 94, .16); --ok-fg: #6ee7a0; --warn-bg: rgba(245, 158, 11, .16); --warn-fg: #fbbf55;
+  --bad-bg: rgba(239, 68, 68, .16); --bad-fg: #ff8d8d; --info-bg: rgba(153, 85, 246, .18); --info-fg: #c9a8ff;
+  --mute-bg: rgba(148, 163, 184, .15); --mute-fg: #c9bddd; --soft: rgba(153, 85, 246, .16);
+}
+body { background: var(--background); -webkit-font-smoothing: antialiased; }
+::selection { background: var(--primary); }
+h1, h2, h3, .stat-card strong, .summary-metrics strong, .brand-logo strong { font-family: Inter, sans-serif; }
+h1 { letter-spacing: -.03em; font-weight: 800 }
+h2 { letter-spacing: -.015em }
+
+/* ---------- botões ---------- */
+.primary-button, .secondary-button, .danger-button { border-radius: 8px; min-height: 40px; font-weight: 600; transition: background .15s, box-shadow .15s, transform .1s }
+.primary-button { background: var(--primary); box-shadow: 0 1px 2px rgba(30, 16, 51, .2), 0 4px 12px rgba(124, 58, 237, .25) }
+.primary-button:hover, .secondary-button:hover, .danger-button:hover { transform: none; filter: none }
+.primary-button:hover { background: var(--primary-dark) }
+.secondary-button { background: var(--surface); border-color: var(--border); color: var(--text-primary) }
+.secondary-button:hover { background: var(--surface-hover); border-color: var(--primary) }
+.danger-button { background: var(--bad-bg); color: var(--bad-fg); border-color: transparent }
+.text-button { color: var(--primary) }
+.icon-button { border-radius: 8px }
+
+/* ---------- base de painéis, formulários e tags ---------- */
+.eyebrow { color: var(--primary); letter-spacing: .12em }
+.panel { border-radius: 12px; border-color: var(--border); box-shadow: var(--shadow) }
+.panel h2 { font-size: 17px; font-weight: 700 }
+.panel-heading > a { color: var(--primary) }
+.page-header { padding-bottom: 20px; border-bottom: 1px solid var(--border); margin-bottom: 24px }
+.page-header h1 { font-size: clamp(24px, 2.4vw, 30px); margin: 6px 0 4px }
+.pill, .mode-pill { background: var(--info-bg); color: var(--info-fg); border-color: transparent }
+input, select, textarea { background: var(--surface); border-radius: 8px; border-color: var(--border) }
+input:focus, select:focus, textarea:focus { border-color: var(--primary); box-shadow: var(--ring) }
+input::placeholder, textarea::placeholder { color: var(--text-secondary); opacity: .7 }
+label { color: var(--text-primary); font-weight: 600 }
+.error-banner { background: var(--bad-bg); color: var(--bad-fg); border-color: transparent }
+.success-banner { background: var(--ok-bg); color: var(--ok-fg); border-color: transparent }
+.warning-banner { background: var(--warn-bg); color: var(--warn-fg); border-color: transparent }
+.error-state { color: var(--bad-fg) }
+.spinner { border-top-color: var(--primary) }
+
+/* ---------- estrutura: sidebar navy, topbar branca ---------- */
+.sidebar { background: linear-gradient(180deg, var(--navy), var(--navy-2)); border-right: 0; box-shadow: 4px 0 24px rgba(26, 11, 54, .18) }
+.sidebar-header { border-bottom: 1px solid var(--navy-line) }
+.sidebar .brand-logo strong { color: #fff }
+.sidebar .brand-logo strong span { color: #e9d5ff }
+.sidebar .brand-logo small { color: #b6a2d8 }
+.sidebar .brand-logo img { box-shadow: none; border-radius: 9px }
+.sidebar .icon-button { color: #c4b0e8 }
+.sidebar .icon-button:hover { background: rgba(255, 255, 255, .08); color: #fff }
+.nav-group-title { color: #9a84c4; font-size: 10px }
+.nav-item { color: #d5c7ee; border-radius: 8px; min-height: 40px }
+.nav-item:hover { background: rgba(255, 255, 255, .07); color: #fff }
+.nav-item.active { background: var(--primary); color: #fff; box-shadow: 0 4px 14px rgba(124, 58, 237, .45) }
+.nav-item.active:before { display: none }
+.nav-item.active svg { color: #fff }
+.sidebar-footer { border-top: 1px solid var(--navy-line) }
+.sidebar-user strong { color: #fff }
+.sidebar-user span { color: #b6a2d8 }
+.avatar { background: linear-gradient(135deg, #c084fc, #7c3aed); border-radius: 50% }
+.topbar { background: var(--surface); border-bottom: 1px solid var(--border); height: 64px; box-shadow: 0 1px 0 rgba(30, 16, 51, .03) }
+.breadcrumb strong { color: var(--text-primary) }
+.global-search { background: var(--background); border-radius: 10px; height: 38px; transition: border-color .15s, box-shadow .15s }
+.global-search:focus-within { border-color: var(--primary); box-shadow: var(--ring) }
+.global-search kbd { color: var(--text-secondary) }
+.notification-button i { background: #ef4444; box-shadow: 0 0 0 2px var(--surface) }
+.notification-popover { background: var(--surface); border-radius: 12px }
+.notification-popover > button:hover, .notification-popover > button.unread { background: var(--info-bg); color: var(--text-primary) }
+.popover-title a { color: var(--primary) }
+.app-footer { color: var(--text-secondary); background: var(--surface) }
+.content { padding: 28px 32px }
+
+/* ---------- dashboard / cartões de indicadores ---------- */
+.stats-grid { gap: 16px }
+.stat-card { border-radius: 12px; box-shadow: var(--shadow); position: relative; overflow: hidden; min-height: 132px; padding: 18px 20px }
+.stat-card:hover { transform: translateY(-2px); border-color: var(--primary) }
+.stat-card:before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--primary) }
+.stat-card:nth-child(4n+2):before { background: #a855f7 }
+.stat-card:nth-child(4n+3):before { background: #c084fc }
+.stat-card:nth-child(4n+4):before { background: #5b21b6 }
+.stat-card.accent { background: linear-gradient(135deg, var(--navy-2), #5b21b6); border-color: transparent; color: #fff }
+.stat-card.accent .stat-head, .stat-card.accent small { color: #e4d5ff }
+.stat-card.accent strong { color: #fff }
+.stat-card.accent .stat-head svg { color: #fff }
+.stat-head { font-weight: 700; text-transform: uppercase; letter-spacing: .04em; font-size: 10.5px }
+.stat-head svg { color: var(--primary); background: var(--soft); width: 34px; height: 34px; padding: 8px; border-radius: 9px; box-sizing: border-box }
+.stat-card strong { font-size: clamp(22px, 2.3vw, 29px); letter-spacing: -.03em; font-weight: 800 }
+.stat-card small { color: var(--text-secondary) }
+.portfolio-bars i { background: linear-gradient(90deg, #7c3aed, #c084fc); border-radius: 10px; height: 8px }
+.portfolio-bars > div > div { color: var(--text-secondary) }
+
+/* ---------- tabelas ---------- */
+.table-panel { border-radius: 12px }
+.table-toolbar { background: var(--surface) }
+.search-field { background: var(--background); border-radius: 8px }
+th { background: var(--surface-elevated); color: var(--text-secondary); font-size: 10.5px; letter-spacing: .06em }
+th, td { border-bottom-color: var(--border) }
+td { color: var(--text-secondary) }
+tbody tr:hover { background: var(--soft) }
+td a { color: var(--primary) }
+.pagination button { background: var(--surface); border-radius: 8px }
+.pagination button:hover:not(:disabled) { border-color: var(--primary); color: var(--primary) }
+
+/* ---------- fila, finanças, agentes IA, configurações ---------- */
+.queue-item { border-radius: 10px }
+.queue-item:hover, .queue-item.active { background: var(--soft) }
+.queue-item.active { box-shadow: inset 3px 0 0 var(--primary) }
+.queue-item svg { color: var(--primary) }
+.timeline-item { border-left-color: var(--primary) }
+.selection-list label { background: var(--surface-elevated); border: 1px solid var(--border) }
+.simulation-panel { border-top: 4px solid var(--primary) }
+.ai-hero { background: radial-gradient(circle at 85% 30%, rgba(192, 132, 252, .35), transparent 38%), linear-gradient(130deg, var(--navy), #5b21b6); border: 0; border-radius: 16px; color: #fff; box-shadow: 0 16px 40px rgba(91, 33, 182, .25) }
+.ai-hero:after { border-color: rgba(255, 255, 255, .2); box-shadow: 0 0 0 60px rgba(255, 255, 255, .04), 0 0 0 120px rgba(255, 255, 255, .03) }
+.ai-hero p { color: #e4d5ff }
+.ai-hero em { color: #e9d5ff }
+.ai-hero .eyebrow { color: #e9d5ff }
+.ai-hero .pill, .ai-hero .mode-pill { color: #fff; background: rgba(255, 255, 255, .16) }
+.ai-agent-card { border-radius: 12px; box-shadow: var(--shadow) }
+.ai-agent-card:hover { transform: translateY(-3px); border-color: var(--primary) }
+.agent-icon { background: var(--soft); color: var(--primary); border-radius: 11px }
+.ai-agent-card > span:last-child { color: var(--primary) }
+.ai-result pre { background: var(--surface-elevated); border: 1px solid var(--border) }
+.settings-tabs button { border-radius: 8px }
+.settings-tabs button.active, .settings-tabs button:hover { background: var(--soft); color: var(--primary) }
+.notification-row:hover, .notification-row.unread { background: var(--soft) }
+.notification-dot { background: var(--primary) }
+
+/* ---------- login (split: marca à esquerda via fundo, cartão branco) ---------- */
+.login-page { color: var(--text-primary); background: radial-gradient(ellipse 60% 70% at 100% 0%, rgba(192, 132, 252, .28), transparent 60%), radial-gradient(ellipse 60% 70% at 0% 100%, rgba(124, 58, 237, .45), transparent 65%), linear-gradient(135deg, #130826, #1a0b36 55%, #3b1a7a) }
+.login-page::before, .login-page::after { border: 1px solid rgba(255, 255, 255, .12); background: transparent !important; box-shadow: 0 0 0 70px rgba(255, 255, 255, .025), 0 0 0 140px rgba(255, 255, 255, .02) }
+.login-page .login-card { background: #fff; border: 0; border-radius: 18px; box-shadow: 0 30px 80px rgba(10, 4, 20, .5); backdrop-filter: none; color: #1e1033 }
+.login-card-header .brand-logo.large strong { color: #1e1033 }
+.login-card-header .brand-logo.large strong span { color: var(--primary) }
+.login-card-header .brand-logo.large small { color: #6b5d80 }
+.login-card-header h1 { color: #1e1033; letter-spacing: -.03em }
+.login-card-header p { color: #6b5d80 }
+.login-page .login-field { color: #1e1033 }
+.login-field input { background: #f6f2fc; border-color: #ddd0ee; color: #1e1033; box-shadow: none; border-radius: 10px }
+.login-field input::placeholder { color: #9a8cb0 }
+.login-field input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(124, 58, 237, .18); background: #fff }
+.login-password-wrap button { color: #6b5d80 }
+.login-page .login-remember { color: #6b5d80 }
+.login-page .login-remember input { accent-color: var(--primary) }
+.login-page .login-options a { color: var(--primary) }
+.login-page .login-submit { background: linear-gradient(100deg, #5b21b6, #7c3aed); box-shadow: 0 8px 22px rgba(124, 58, 237, .38); border-radius: 10px }
+.login-benefits { background: #f6f2fc; border-color: #e6dcf3 }
+.login-benefits > div + div { border-left-color: #ddd0ee }
+.login-benefits svg { color: var(--primary) }
+.login-benefits strong { color: #1e1033 }
+.login-benefits small { color: #6b5d80 }
+.login-page .login-page-footer { color: #c4b0e8 }
+.login-page .error-banner { background: var(--bad-bg); color: var(--bad-fg) }
+.simple-auth { background: var(--background) }
+
+/* ---------- pesquisa de clientes ---------- */
+.customer-heading-icon, .customer-list-icon { background: linear-gradient(145deg, #7c3aed, #5b21b6); border: 0; box-shadow: 0 6px 16px rgba(124, 58, 237, .3) }
+.customer-search-panel, .customer-results-panel, :root[data-theme=light] .customer-search-panel, :root[data-theme=light] .customer-results-panel { background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: 12px }
+.customer-panel-heading { border-bottom-color: var(--border) }
+.customer-panel-heading h2 svg { color: var(--primary) }
+.customer-outline-button { border-color: var(--border); background: var(--surface); color: var(--text-primary) !important; border-radius: 8px }
+.customer-outline-button:hover { background: var(--soft); border-color: var(--primary) }
+.customer-input, :root[data-theme=light] .customer-input, :root[data-theme=light] .customer-results-controls select, .customer-results-controls select { background: var(--surface); border-color: var(--border); color: var(--text-primary) }
+.customer-input:focus-within { border-color: var(--primary); box-shadow: var(--ring) }
+.customer-input input::placeholder, :root[data-theme=light] .customer-input input::placeholder { color: var(--text-secondary); opacity: .7 }
+.customer-input select option, .customer-results-controls select option { background: var(--surface); color: var(--text-primary) }
+.customer-input input[type=date] { color-scheme: light }
+:root[data-theme=dark] .customer-input input[type=date] { color-scheme: dark }
+.customer-search-button { background: var(--primary); box-shadow: 0 4px 12px rgba(124, 58, 237, .3); border-radius: 8px }
+.customer-search-button:hover { filter: none; background: var(--primary-dark) }
+.customer-results-heading { border-bottom-color: var(--border) }
+.customer-count { background: var(--info-bg); color: var(--info-fg) }
+.customer-results-table th, .customer-results-table td { border-bottom-color: var(--border) }
+.customer-results-table thead, :root[data-theme=light] .customer-results-table thead { background: var(--surface-elevated) }
+.customer-results-table th, :root[data-theme=light] .customer-results-table th { color: var(--text-secondary); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em }
+.customer-results-table tbody tr:hover { background: var(--soft) }
+.customer-results-table input[type=checkbox] { accent-color: var(--primary) }
+.customer-name a:hover { color: var(--primary) }
+.customer-inactive { background: var(--mute-bg); color: var(--mute-fg) }
+.customer-delay, .customer-status.overdue { background: var(--bad-bg); color: var(--bad-fg) }
+.customer-status.due_today { background: var(--warn-bg); color: var(--warn-fg) }
+.customer-status.collection { background: var(--info-bg); color: var(--info-fg) }
+.customer-status.agreement { background: var(--ok-bg); color: var(--ok-fg) }
+.customer-status.paid { background: var(--mute-bg); color: var(--mute-fg) }
+.customer-row-actions > a, .customer-more > button { border-color: var(--border); background: var(--surface); color: var(--primary) }
+.customer-row-actions > a:hover, .customer-more > button:hover { background: var(--primary); color: #fff }
+.customer-more > button { border-color: transparent; background: transparent }
+.customer-more-menu { background: var(--surface); border-color: var(--border); box-shadow: 0 12px 28px rgba(30, 16, 51, .18) }
+.customer-more-menu a:hover { background: var(--soft) }
+.customer-pages button { background: var(--surface-elevated); border: 1px solid var(--border); color: var(--text-primary) }
+.customer-pages button.active { background: var(--primary); border-color: var(--primary); color: #fff }
+
+/* ---------- ficha de atendimento ---------- */
+.customer-record-hero, .customer-record-actions, .customer-record-panel, :root[data-theme=light] .customer-record-hero, :root[data-theme=light] .customer-record-actions, :root[data-theme=light] .customer-record-panel { background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: 12px }
+.customer-record-hero { border-top: 4px solid var(--primary) }
+.customer-record-avatar { background: linear-gradient(145deg, #7c3aed, #c084fc) }
+.customer-record-identity p, .customer-record-metrics span, .customer-record-fields span, .customer-record-financial span, .customer-record-note, .customer-record-empty, .customer-record-ai > p, .customer-record-timeline p, .customer-record-timeline small, .customer-record-return { color: var(--text-secondary) }
+.customer-record-chip { background: var(--info-bg); color: var(--info-fg) }
+.customer-record-metrics > div { border-left-color: var(--border) }
+.customer-record-metrics svg, .customer-record-panel-heading h2 svg, .customer-record-contact-list svg { color: var(--primary) }
+.customer-record-metrics strong.late { color: var(--bad-fg) }
+.customer-record-status { background: var(--info-bg); color: var(--info-fg) }
+.customer-record-status.overdue { background: var(--bad-bg); color: var(--bad-fg) }
+.customer-record-status.due_today { background: var(--warn-bg); color: var(--warn-fg) }
+.customer-record-status.agreement, .customer-record-status.paid, .customer-record-status.no_debt { background: var(--ok-bg); color: var(--ok-fg) }
+.customer-record-action-row > a, .customer-record-action-row > button, .customer-record-ai-toggle { background: var(--surface); color: var(--text-primary); border-color: var(--border); border-radius: 8px }
+.customer-record-action-row .primary, .customer-record-ai-toggle { background: var(--primary); border-color: var(--primary); color: #fff }
+.customer-record-action-row .whatsapp { background: #16a34a; border-color: #16a34a; color: #fff }
+.customer-record-transfer { border-color: var(--border) }
+.customer-record-transfer label, .customer-record-contact-form label { color: var(--text-primary) }
+.customer-record-tabs { border-bottom-color: var(--border) }
+.customer-record-tabs button, :root[data-theme=light] .customer-record-tabs button { background: var(--surface); border-color: var(--border); color: var(--text-secondary) }
+.customer-record-tabs button:hover { background: var(--soft); color: var(--primary) }
+.customer-record-tabs button.active, :root[data-theme=light] .customer-record-tabs button.active { background: var(--primary); border-color: var(--primary); color: #fff }
+.customer-record-panel-heading { border-bottom-color: var(--border); background: var(--surface-elevated) }
+.customer-record-panel-heading > a, .customer-record-panel-heading > button { border-color: var(--border); background: var(--surface); color: var(--primary) }
+.customer-record-fields > div, .customer-record-contact-list > div, .customer-record-table-scroll th, .customer-record-table-scroll td, .customer-record-timeline > div { border-bottom-color: var(--border) }
+.customer-record-identity h2, .customer-record-address, .customer-record-contact-list, .customer-record-table-scroll th { color: var(--text-primary) }
+.customer-record-contact-list a { background: var(--primary); color: #fff }
+.customer-record-map { border-color: var(--border); color: var(--primary) }
+.customer-record-small-status { background: var(--mute-bg); color: var(--mute-fg) }
+.customer-record-financial > div { border-right-color: var(--border) }
+.customer-record-financial .paid { color: var(--ok-fg) }
+.customer-record-financial .open { color: var(--bad-fg) }
+.customer-record-demo { background: var(--info-bg); color: var(--info-fg) }
+.customer-record-ai-links a { border-color: var(--border); color: var(--text-primary) }
+.customer-record-ai-links a:hover { background: var(--primary); color: #fff; border-color: var(--primary) }
+.customer-record-timeline > div { border-left-color: var(--primary) }
+.customer-record-timeline > div:before { border-color: var(--primary); background: var(--surface) }
+.customer-record-timeline strong span { background: var(--info-bg); color: var(--info-fg) }
+.customer-record-new { background: var(--primary); border-color: var(--primary); border-radius: 8px }
+
+@media print { .panel, .stat-card { box-shadow: none } }
