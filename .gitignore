@@ -29,3 +29,5 @@ backend/data/*.lock
 **/.pytest_cache/
 .env
 *.pyc
+
+docs/planejamento/mapeamento-cobmais.md
