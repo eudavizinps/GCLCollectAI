@@ -17,6 +17,11 @@ def digits(value: str) -> str:
     return "".join(char for char in value if char.isdigit())
 
 
+def customer_stage(customer: dict, contacted: bool) -> str:
+    """Estágio gravado vence; sem ele, novo até o primeiro acionamento."""
+    return customer.get("stage") or ("andamento" if contacted else "novo")
+
+
 @router.get("/customers/{customer_id}/record")
 def customer_record(customer_id: str, user: dict = Depends(current_user)):
     db = read()
@@ -68,6 +73,7 @@ def customer_record(customer_id: str, user: dict = Depends(current_user)):
             "due_date": due_date.isoformat() if due_date else None,
             "delay_days": max((today - due_date).days, 0) if due_date else 0,
             "status": status,
+            "stage": customer_stage(customer, bool(related["occurrences"])),
         },
     }
 
@@ -83,6 +89,9 @@ def search_customers(
     portfolio_id: str = "",
     collection_status: str = "",
     agreement_status: str = "",
+    stage: str = "",
+    qualification: str = "",
+    tag: str = "",
     due_from: date | None = None,
     due_to: date | None = None,
     amount_from: Decimal | None = Query(None, ge=0),
@@ -102,6 +111,7 @@ def search_customers(
     contracts = scoped(db, "contracts", tenant_id)
     receivables = scoped(db, "receivables", tenant_id)
     agreements = scoped(db, "agreements", tenant_id)
+    contacted = {item.get("customer_id") for item in scoped(db, "occurrences", tenant_id)}
     manageable_portfolios = operator_portfolio_ids(db, user) if user["role"] == "operator" else None
     today = date.today()
     results = []
@@ -153,6 +163,13 @@ def search_customers(
             continue
         if agreement_status and agreement != agreement_status:
             continue
+        customer_stage_value = customer_stage(customer, customer["id"] in contacted)
+        if stage and customer_stage_value != stage:
+            continue
+        if qualification and customer.get("qualification") != qualification:
+            continue
+        if tag and tag.casefold().strip() not in customer.get("tags", []):
+            continue
         if due_from and (not due_date or due_date < due_from):
             continue
         if due_to and (not due_date or due_date > due_to):
@@ -183,6 +200,9 @@ def search_customers(
             "delay_days": delay,
             "status": status,
             "agreement_status": agreement,
+            "stage": customer_stage_value,
+            "qualification": customer.get("qualification", ""),
+            "tags": customer.get("tags", []),
             "can_manage": manageable_portfolios is None or customer.get("portfolio_id") in manageable_portfolios,
         })
 
@@ -202,6 +222,7 @@ def search_customers(
             [{"id": item["id"], "name": item.get("name", "")} for item in creditors.values()],
             key=lambda item: item["name"].casefold(),
         ),
+        "tags": sorted({t for c in customers for t in c.get("tags", [])}),
         "portfolios": sorted(
             [{"id": item["id"], "name": item.get("name", "")} for item in portfolios.values()],
             key=lambda item: item["name"].casefold(),

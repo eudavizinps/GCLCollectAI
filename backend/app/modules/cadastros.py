@@ -21,6 +21,17 @@ from app.domain.permissoes import (
 
 router = APIRouter(tags=["records"])
 MAX_CALL_SECONDS = 4 * 3600
+STAGES = ("novo", "andamento", "suspenso", "finalizado")
+QUALIFICATIONS = (
+    "bom_pagador",
+    "negociador",
+    "sem_capacidade",
+    "contestador",
+    "nao_localizado",
+)
+MAX_TAGS = 10
+OPERATOR_CUSTOMER_FIELDS = {"phone", "email", "stage", "qualification", "tags"}
+MAX_TAG_LENGTH = 30
 
 SPECS = {
     "creditors": ("name", "document", "email", "phone", "status"),
@@ -46,6 +57,9 @@ SPECS = {
         "notes",
         "portfolio_id",
         "status",
+        "stage",
+        "qualification",
+        "tags",
     ),
     "contracts": (
         "number",
@@ -178,7 +192,32 @@ def _validate(
         data["duration_seconds"] = seconds
     if resource == "occurrences":
         _validate_schedule(data)
+    if resource == "customers":
+        _validate_classification(data)
     return data
+
+
+def _validate_classification(data: dict) -> None:
+    """Vazio em stage/qualification volta ao automático/sem qualificação."""
+    if data.get("stage") and data["stage"] not in STAGES:
+        raise HTTPException(422, "Estágio inválido")
+    if data.get("qualification") and data["qualification"] not in QUALIFICATIONS:
+        raise HTTPException(422, "Qualificação inválida")
+    if "tags" not in data:
+        return
+    if not isinstance(data["tags"], list) or not all(isinstance(t, str) for t in data["tags"]):
+        raise HTTPException(422, "Marcadores devem ser uma lista de textos")
+    tags: list[str] = []
+    for raw in data["tags"]:
+        tag = " ".join(raw.split()).casefold()
+        if not tag or tag in tags:
+            continue
+        if len(tag) > MAX_TAG_LENGTH:
+            raise HTTPException(422, f"Marcador com mais de {MAX_TAG_LENGTH} caracteres")
+        tags.append(tag)
+    if len(tags) > MAX_TAGS:
+        raise HTTPException(422, f"Máximo de {MAX_TAGS} marcadores")
+    data["tags"] = tags
 
 
 def _validate_schedule(data: dict) -> None:
@@ -335,8 +374,10 @@ def update(
     user: dict = Depends(require("admin", "supervisor", "operator")),
 ):
     if user["role"] == "operator":
-        if resource != "customers" or not set(payload.data).issubset({"phone", "email"}):
-            raise HTTPException(403, "Operador pode atualizar apenas telefone e e-mail")
+        if resource != "customers" or not set(payload.data).issubset(OPERATOR_CUSTOMER_FIELDS):
+            raise HTTPException(
+                403, "Operador pode atualizar apenas contato, estágio, qualificação e marcadores"
+            )
     if resource in ("receivables", "occurrences"):
         raise HTTPException(403, "Histórico financeiro e ocorrências são imutáveis")
 

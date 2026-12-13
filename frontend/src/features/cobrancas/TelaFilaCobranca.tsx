@@ -5,6 +5,7 @@ import { PageHeader } from '../../components/shared/CabecalhoPagina'
 import { EmptyState, ErrorState, LoadingState } from '../../components/shared/EstadosPagina'
 import { get, post, type Paged, type RecordItem } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
+import { outOfQueue, qualificationLabels } from '../cadastros/classificacao'
 
 const RESULTS = [
   { code: 'contato_cliente', label: 'Falou com o cliente', contact: true },
@@ -75,7 +76,8 @@ export function QueuePage() {
           (customer) =>
             user?.role !== 'operator' || !customer.operator_id || customer.operator_id === user.id,
         )
-        .map((customer) => ({
+        .filter((customer) => !outOfQueue(customer))
+        .map((customer): RecordItem & { titles: RecordItem[] } => ({
           ...customer,
           titles: titles.filter(
             (title) => title.customer_id === customer.id && Number(title.balance) > 0,
@@ -270,6 +272,22 @@ export function QueuePage() {
                   {String(active.phone || 'Telefone não informado')} ·{' '}
                   {String(active.email || 'E-mail não informado')}
                 </p>
+                {(Boolean(active.qualification) ||
+                  (Array.isArray(active.tags) && active.tags.length > 0)) && (
+                  <div className="inline-actions" style={{ marginTop: 10 }}>
+                    {Boolean(active.qualification) && (
+                      <span className="pill">
+                        {qualificationLabels[String(active.qualification)] ??
+                          String(active.qualification)}
+                      </span>
+                    )}
+                    {(Array.isArray(active.tags) ? active.tags : []).map((tag) => (
+                      <span className="pill" key={String(tag)}>
+                        {String(tag)}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div className="summary-metrics">
                   <div>
                     <span>Saldo em aberto</span>
