@@ -1,5 +1,17 @@
 # Estado do build — 01/11/2026
 
+## Promessa de pagamento e retorno agendado — 13/12/2026
+
+No acionamento, o resultado "Promessa de pagamento" exige data e valor, e "Pediu retorno" exige data e hora. A ocorrência guarda `promise_date`, `promise_amount` (decimal com duas casas) e `callback_at`; a API recusa com 422 promessa sem data ou valor, valor não positivo, datas inválidas e retorno sem horário. O cadastro genérico de ocorrências ganhou os mesmos campos. A fila mostra "Meus agendamentos" com as promessas e retornos do operador cujo cliente não teve contato posterior, ordenados por data e marcados como atrasado, hoje ou com a data futura. A agenda é calculada a partir das 100 ocorrências mais recentes carregadas pela fila.
+
+Verificação: `npm run build` em `frontend/` passou, e a validação foi testada com casos válidos e inválidos. No navegador, com a sessão do Operador, a tela barrou a promessa sem data e valor, gravou uma promessa de R$ 350,00 para hoje e a listou como "Hoje"; um retorno vencido criado pela API apareceu como "Atrasado".
+
+## Acionamento na fila de cobrança — 13/12/2026
+
+A fila de cobrança passou a seguir o fluxo de acionamento: o operador inicia o atendimento, escolhe um resultado padronizado agrupado em com contato e sem contato, e finaliza. A ocorrência é gravada com `result` (`com_contato` ou `sem_contato`) e `duration_seconds`, e a fila avança para o próximo cliente. Sem descrição, o nome do resultado é usado. A API aceita `duration_seconds` em ocorrências apenas como inteiro entre 0 e 4 horas.
+
+Verificação: `npm run build` em `frontend/` passou. A API recusou durações `"abc"`, `-1` e `999999` com 422 e gravou 75 segundos. No navegador, com a sessão do Operador, um acionamento "Caixa postal" foi registrado com o tempo, apareceu no histórico e a fila passou ao cliente seguinte.
+
 ## Ficha de atendimento — 18/11/2026
 
 A rota `/app/clientes/:id` usa uma tela de ficha de atendimento inspirada no modelo enviado. A API `/api/v1/customers/:id/record` reúne dados do cliente, contratos, títulos, acordos, pagamentos e ocorrências da empresa da sessão. A leitura é permitida aos três perfis; o retorno informa separadamente se o usuário pode alterar a ficha. O resumo financeiro usa valores decimais dos títulos em aberto e dos pagamentos confirmados. A interface oferece abas, contato, transferência, histórico exportável e atalhos aos agentes demonstrativos existentes. Não exibe dados cadastrais inexistentes nem simula um chat generativo.

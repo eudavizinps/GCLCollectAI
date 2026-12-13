@@ -1,5 +1,6 @@
 """Tenant-scoped operational records; financial transitions live in financeiro.py."""
 
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -8,17 +9,18 @@ from pydantic import BaseModel, Field
 
 from app.core.seguranca import current_user, require
 from app.core.storage import change, read
+from app.domain.comum import audit, get_scoped, new_id, now, scoped
 from app.domain.permissoes import (
     ACTIVE_ROLES,
-    operator_team_id,
     operator_portfolio_ids,
+    operator_team_id,
     require_customer_access,
     require_record_access,
     visible_records,
 )
-from app.domain.comum import audit, get_scoped, new_id, now, scoped
 
 router = APIRouter(tags=["records"])
+MAX_CALL_SECONDS = 4 * 3600
 
 SPECS = {
     "creditors": ("name", "document", "email", "phone", "status"),
@@ -75,6 +77,10 @@ SPECS = {
         "result",
         "next_action",
         "at",
+        "duration_seconds",
+        "promise_date",
+        "promise_amount",
+        "callback_at",
     ),
     "teams": ("name", "supervisor_id", "portfolio_ids", "status"),
 }
@@ -162,7 +168,45 @@ def _validate(
         if len(digits) not in (11, 14):
             raise HTTPException(422, "Documento deve ter 11 ou 14 dígitos")
         data["document"] = digits
+    if resource == "occurrences" and "duration_seconds" in data:
+        try:
+            seconds = int(data["duration_seconds"])
+        except (TypeError, ValueError):
+            raise HTTPException(422, "Duração inválida")
+        if not 0 <= seconds <= MAX_CALL_SECONDS:
+            raise HTTPException(422, "Duração inválida")
+        data["duration_seconds"] = seconds
+    if resource == "occurrences":
+        _validate_schedule(data)
     return data
+
+
+def _validate_schedule(data: dict) -> None:
+    """Promessa exige data e valor; retorno exige data/hora."""
+    if data.get("type") == "promessa":
+        for key in ("promise_date", "promise_amount"):
+            if not str(data.get(key, "")).strip():
+                raise HTTPException(422, f"Campo obrigatório: {key}")
+    if data.get("type") == "retorno" and not str(data.get("callback_at", "")).strip():
+        raise HTTPException(422, "Campo obrigatório: callback_at")
+    if data.get("promise_date"):
+        try:
+            date.fromisoformat(str(data["promise_date"]))
+        except ValueError:
+            raise HTTPException(422, "Data da promessa inválida")
+    if data.get("promise_amount"):
+        try:
+            amount = Decimal(str(data["promise_amount"]))
+        except InvalidOperation:
+            raise HTTPException(422, "Valor da promessa inválido")
+        if not amount.is_finite() or amount <= 0:
+            raise HTTPException(422, "Valor da promessa inválido")
+        data["promise_amount"] = str(amount.quantize(Decimal("0.01")))
+    if data.get("callback_at"):
+        try:
+            datetime.fromisoformat(str(data["callback_at"]))
+        except ValueError:
+            raise HTTPException(422, "Data do retorno inválida")
 
 
 @router.get("/{resource}")

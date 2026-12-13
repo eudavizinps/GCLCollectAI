@@ -42,7 +42,7 @@ O perfil `superadmin` permanece no código legado, mas não pode iniciar sessão
 | Isolamento por tenant e autorização por perfil | Implementado no servidor | `backend/app/domain/comum.py` e dependências de autenticação |
 | Tema escuro/claro, sidebar e navegação | Implementado | `frontend/src/estrutura/` e `frontend/src/estilos/` |
 | Credores, carteiras, clientes, contratos, títulos, ocorrências e equipes | CRUD básico | `backend/app/modules/cadastros.py` e `frontend/src/features/cadastros/` |
-| Fila de cobrança | Implementação básica | `frontend/src/features/cobrancas/` |
+| Fila de cobrança | Acionamento com início, resultado padronizado (com/sem contato), tempo de atendimento, avanço automático, promessa de pagamento, retorno agendado e painel "Meus agendamentos" | `frontend/src/features/cobrancas/` |
 | Simulação, desconto, aprovação, aceite e acordo | Implementado | `backend/app/domain/financial.py` e `backend/app/modules/financeiro.py` |
 | Pagamento demonstrativo, confirmação, estorno e saldo dos títulos | Implementado | `backend/app/modules/financeiro.py` |
 | Dashboard e analytics | Métricas principais e filtros do dashboard implementados | `backend/app/modules/indicadores_ia.py` |
