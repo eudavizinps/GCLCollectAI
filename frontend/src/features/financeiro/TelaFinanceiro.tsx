@@ -8,6 +8,10 @@ import { useAuth } from '../../app/ContextoAutenticacao'
 
 type Simulation = {
   original: string
+  fine: string
+  interest: string
+  fees: string
+  updated: string
   discount: string
   total: string
   down_payment: string
@@ -28,6 +32,21 @@ const statusName: Record<string, string> = {
   pending: 'Pendente',
   confirmed: 'Confirmado',
   reversed: 'Estornado',
+  broken: 'Quebrado',
+}
+const defaultReasons: Record<string, string> = {
+  desemprego: 'Desemprego',
+  reducao_renda: 'Redução de renda',
+  doenca: 'Doença',
+  esquecimento: 'Esquecimento',
+  discordancia: 'Discorda da dívida',
+  outro: 'Outro',
+}
+const breakReasons: Record<string, string> = {
+  atraso_parcela: 'Atraso de parcela',
+  desistencia: 'Desistência do cliente',
+  renegociacao: 'Renegociação',
+  outro: 'Outro',
 }
 
 export function FinancePage({ section }: { section: 'negotiations' | 'agreements' | 'payments' }) {
@@ -59,6 +78,10 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
   const [discount, setDiscount] = useState('0')
   const [down, setDown] = useState('0')
   const [installments, setInstallments] = useState('3')
+  const [frequency, setFrequency] = useState('mensal')
+  const [defaultReason, setDefaultReason] = useState('')
+  const [breakReason, setBreakReason] = useState('atraso_parcela')
+  const [breakNote, setBreakNote] = useState('')
   const [due, setDue] = useState(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10))
   const [simulation, setSimulation] = useState<Simulation | null>(null)
   const [agreementId, setAgreementId] = useState('')
@@ -112,6 +135,8 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
     down_payment: down,
     installments: Number(installments),
     first_due: due,
+    frequency,
+    default_reason: defaultReason,
   }
   const simulate = async () => {
     setBusy(true)
@@ -247,6 +272,31 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                   }}
                 />
               </label>
+              <label>
+                Periodicidade
+                <select
+                  value={frequency}
+                  onChange={(e) => {
+                    setFrequency(e.target.value)
+                    setSimulation(null)
+                  }}
+                >
+                  <option value="mensal">Mensal</option>
+                  <option value="quinzenal">Quinzenal</option>
+                  <option value="semanal">Semanal</option>
+                </select>
+              </label>
+              <label>
+                Motivo da inadimplência
+                <select value={defaultReason} onChange={(e) => setDefaultReason(e.target.value)}>
+                  <option value="">Não informado</option>
+                  {Object.entries(defaultReasons).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
             <h3>Títulos elegíveis</h3>
             <div className="selection-list">
@@ -304,6 +354,22 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                     <span>Saldo original</span>
                     <strong>{brl(simulation.original)}</strong>
                   </div>
+                  {Number(simulation.updated) > Number(simulation.original) && (
+                    <>
+                      <div>
+                        <span>Multa + juros</span>
+                        <strong>{brl(Number(simulation.fine) + Number(simulation.interest))}</strong>
+                      </div>
+                      <div>
+                        <span>Honorários</span>
+                        <strong>{brl(simulation.fees)}</strong>
+                      </div>
+                      <div>
+                        <span>Valor atualizado</span>
+                        <strong>{brl(simulation.updated)}</strong>
+                      </div>
+                    </>
+                  )}
                   <div>
                     <span>Desconto</span>
                     <strong>{brl(simulation.discount)}</strong>
@@ -441,13 +507,52 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                 </div>
               ))}
             <div className="inline-actions">
-              <Link className="primary-button" to={`/app/pagamentos?agreement_id=${detail.id}`}>
-                Registrar pagamento
-              </Link>
+              {detail.status === 'active' && (
+                <Link className="primary-button" to={`/app/pagamentos?agreement_id=${detail.id}`}>
+                  Registrar pagamento
+                </Link>
+              )}
               <Link className="secondary-button" to={`/app/negociacoes/${detail.negotiation_id}`}>
                 Ver negociação
               </Link>
             </div>
+            {detail.status === 'broken' && (
+              <div className="warning-banner">
+                Acordo quebrado: {breakReasons[String(detail.break_reason)] || String(detail.break_reason)}
+                {detail.break_note ? ` · ${String(detail.break_note)}` : ''}. Os títulos voltaram ao saldo
+                original, descontado o que já foi pago.
+              </div>
+            )}
+            {detail.status === 'active' && (
+              <div className="form-grid" style={{ marginTop: 18 }}>
+                <label>
+                  Motivo da quebra
+                  <select value={breakReason} onChange={(e) => setBreakReason(e.target.value)}>
+                    {Object.entries(breakReasons).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Observação
+                  <input value={breakNote} maxLength={500} onChange={(e) => setBreakNote(e.target.value)} />
+                </label>
+                <div className="form-actions">
+                  <button
+                    className="danger-button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (window.confirm('Quebrar o acordo? Os títulos voltam a ficar em aberto.'))
+                        void run(`/agreements/${detail.id}/break`, { reason: breakReason, note: breakNote })
+                    }}
+                  >
+                    Quebrar acordo
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
         {section === 'payments' && (

@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -8,7 +9,7 @@ from app.core.seguranca import current_user, require
 from app.core.storage import change, read
 from app.domain.permissoes import require_customer_access, require_record_access
 from app.domain.comum import audit, get_scoped, new_id, notify, now, scoped
-from app.domain.financial import money, simulate
+from app.domain.financial import break_agreement, money, simulate
 
 router = APIRouter(tags=["finance"])
 
@@ -20,6 +21,8 @@ class SimulationInput(BaseModel):
     down_payment: Decimal = Decimal("0")
     installments: int = Field(1, ge=1, le=12)
     first_due: date
+    frequency: Literal["mensal", "quinzenal", "semanal"] = "mensal"
+    default_reason: str = ""
 
 
 @router.post("/negotiations/simulate")
@@ -130,9 +133,12 @@ def accept(
                 else remaining_due
             )
             remaining_due -= due
-            title["discount"] = str(
-                money(title.get("discount", "0")) + old_balance - due
-            )
+            # encargos podem deixar o valor acordado acima do saldo original
+            adjustment = due - old_balance
+            if adjustment >= 0:
+                title["charges"] = str(money(title.get("charges", "0")) + adjustment)
+            else:
+                title["discount"] = str(money(title.get("discount", "0")) - adjustment)
             title["balance"] = str(due)
             title["status"] = "in_agreement"
             allocations.append(
@@ -155,6 +161,8 @@ def accept(
             "balance": item["total"],
             "status": "active",
             "schedule": [{**s, "paid": "0.00"} for s in item["schedule"]],
+            "frequency": item.get("frequency", "mensal"),
+            "default_reason": item.get("default_reason", ""),
             "created_at": now(),
         }
         db["records"].setdefault("agreements", []).append(agreement)
@@ -166,6 +174,26 @@ def accept(
             "Novo acordo criado",
             f"/app/acordos/{agreement['id']}",
         )
+        return agreement
+
+    return change(operation)
+
+
+class BreakInput(BaseModel):
+    reason: str
+    note: str = Field("", max_length=500)
+
+
+@router.post("/agreements/{item_id}/break")
+def break_agreement_api(
+    item_id: str,
+    payload: BreakInput,
+    user: dict = Depends(require("admin", "supervisor", "operator")),
+):
+    def operation(db):
+        agreement = require_record_access(db, "agreements", item_id, user)
+        break_agreement(db, agreement, user["tenant_id"], payload.reason, payload.note.strip())
+        audit(db, user, "break", "agreements", item_id, payload.reason)
         return agreement
 
     return change(operation)

@@ -28,6 +28,7 @@ O cartão do login foi reduzido novamente para desktop e celular. A opção de e
 | Atualizar telefone e e-mail | Sim | Sim | Apenas clientes da equipe |
 | Classificar cliente (estágio, qualificação, marcadores) | Sim | Sim | Apenas clientes da equipe |
 | Transferir ficha para outro operador | Sim | Sim | Apenas na equipe da carteira |
+| Quebrar acordo com motivo | Sim | Sim | Apenas clientes da equipe |
 | Consultar agentes de IA demonstrativos | Sim | Sim | Apenas clientes da equipe; sem agente gerencial |
 | Gerenciar usuários | Sim | Não | Não |
 | Relatórios financeiros e analytics | Sim | Sim | Não |
