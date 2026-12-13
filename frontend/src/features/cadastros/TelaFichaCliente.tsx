@@ -9,6 +9,7 @@ import { ErrorState, LoadingState } from '../../components/shared/EstadosPagina'
 import { downloadCsv, get, patch, post, type RecordItem, type User } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
 import { qualificationLabels, stageLabels, tagSuggestions } from './classificacao'
+import { resultLabel } from '../cobrancas/TelaFilaCobranca'
 
 type CustomerRecord = {
   customer: RecordItem
@@ -335,8 +336,8 @@ export function CustomerRecordPage({ id }: { id: string }) {
           action={occurrences.length > 0 && <button onClick={() => downloadCsv('ocorrencias-cliente.csv', occurrences)}><Download size={15} /> Exportar</button>}>
           {occurrences.length ? <div className="customer-record-timeline">
             {(tab === 'overview' ? occurrences.slice(0, 4) : occurrences).map((item) => <div key={item.id}>
-              <strong>{dateTime(item.at || item.created_at)} <span>{text(item.type)}</span></strong>
-              <p>{text(item.description)}</p>{Boolean(item.result) && <small>Resultado: {text(item.result)}</small>}
+              <strong>{dateTime(item.at || item.created_at)} <span>{resultLabel(item.type)}</span></strong>
+              <p>{text(item.description)}</p>{Boolean(item.result) && <small>Resultado: {resultLabel(item.result)}</small>}
             </div>)}
           </div> : <p className="customer-record-empty">Nenhuma ocorrência registrada.</p>}
           {manage && <Link className="customer-record-new" to={`/app/cobrancas/ocorrencias/novo?customer_id=${id}`}><Plus size={18} /> Nova Ocorrência</Link>}

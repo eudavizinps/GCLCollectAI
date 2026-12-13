@@ -20,8 +20,17 @@ const RESULTS = [
   { code: 'telefone_incorreto', label: 'Número incorreto', contact: false },
 ]
 
+// códigos gravados fora da fila (seed e cadastro genérico)
+const OTHER_LABELS: Record<string, string> = {
+  ligacao: 'Ligação',
+  com_contato: 'Com contato',
+  sem_contato: 'Sem contato',
+}
+
 export const resultLabel = (code: unknown) =>
-  RESULTS.find((r) => r.code === code)?.label ?? String(code).replaceAll('_', ' ')
+  RESULTS.find((r) => r.code === code)?.label ??
+  OTHER_LABELS[String(code)] ??
+  String(code).replaceAll('_', ' ')
 
 const money = (value: unknown) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value))
