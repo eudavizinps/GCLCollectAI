@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Correções: marcadores na pesquisa e histórico da ficha — 13/12/2026
+
+A linha do cliente na pesquisa voltou a mostrar carteira, estágio e marcadores também no desktop (antes só no celular). O histórico de ocorrências da ficha mostra tipo e resultado com nomes legíveis ("Pediu retorno", "Com contato") em vez dos códigos gravados, usando os mesmos rótulos da fila de cobrança.
+
+Verificação: `npm run build` em `frontend/` passou; conferido no navegador na pesquisa e na ficha.
+
 ## Ações em lote e filtros salvos na pesquisa de clientes — 13/12/2026
 
 Administrador e Supervisor podem selecionar clientes na pesquisa e aplicar, de uma vez, estágio, qualificação, inclusão ou remoção de marcador e transferência de operador. A rota `POST /api/v1/customers/batch` aceita até 200 clientes, recusa IDs repetidos e é tudo ou nada: se um cliente falhar (fora do tenant, operador fora da equipe da carteira, valor inválido), nenhum é alterado. Cada cliente alterado gera auditoria `batch_<ação>`. A transferência individual e a em lote usam a mesma validação. Os filtros da pesquisa podem ser salvos com nome, reaplicados e excluídos; ficam no navegador (`localStorage`), por usuário, e não são compartilhados entre máquinas.
