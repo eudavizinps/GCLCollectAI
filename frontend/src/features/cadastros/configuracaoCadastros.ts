@@ -1,7 +1,7 @@
 export type Field = {
   key: string
   label: string
-  type?: 'text' | 'date' | 'number' | 'email' | 'textarea' | 'select'
+  type?: 'text' | 'date' | 'datetime-local' | 'number' | 'email' | 'textarea' | 'select'
   required?: boolean
   resource?: string
   options?: { value: string; label: string }[]
@@ -186,6 +186,9 @@ export const resources: Record<string, ResourceConfig> = {
       { key: 'description', label: 'Descrição', type: 'textarea', required: true },
       { key: 'result', label: 'Resultado' },
       { key: 'next_action', label: 'Próxima ação' },
+      { key: 'promise_date', label: 'Data da promessa', type: 'date' },
+      { key: 'promise_amount', label: 'Valor da promessa', type: 'number' },
+      { key: 'callback_at', label: 'Retorno agendado', type: 'datetime-local' },
     ],
   },
   equipes: {
