@@ -12,6 +12,11 @@ const LoginPage = lazy(() =>
 const RecoverPage = lazy(() =>
   import('../features/autenticacao/TelaLogin').then((m) => ({ default: m.RecoverPage })),
 )
+const OperatorDashboardPage = lazy(() =>
+  import('../features/painel/TelaPainelOperador').then((m) => ({
+    default: m.OperatorDashboardPage,
+  })),
+)
 const DashboardPage = lazy(() =>
   import('../features/painel/TelaPainel').then((m) => ({ default: m.DashboardPage })),
 )
@@ -58,6 +63,7 @@ function AppContent() {
   if (!canAccessPath(user?.role || '', path))
     return <Navigate to={homePath(user?.role || '')} replace />
   if (path.startsWith('/app/dashboard')) return <DashboardPage />
+  if (path.startsWith('/app/meu-desempenho')) return <OperatorDashboardPage />
   if (path.startsWith('/app/cobrancas/fila')) return <QueuePage />
   if (path.startsWith('/app/negociacoes')) return <FinancePage section="negotiations" />
   if (path.startsWith('/app/acordos')) return <FinancePage section="agreements" />

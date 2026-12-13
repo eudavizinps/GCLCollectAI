@@ -21,6 +21,7 @@ O cartão do login foi reduzido novamente para desktop e celular. A opção de e
 | Funcionalidade | Administrador | Supervisor | Operador |
 | --- | --- | --- | --- |
 | Dashboard gerencial | Sim | Sim | Não |
+| Meu desempenho (painel individual) | Sim | Sim | Sim |
 | Consultar todos os clientes da empresa | Sim | Sim | Sim |
 | Consultar carteiras operacionais | Sim | Sim | Apenas carteiras da equipe |
 | Registrar ocorrências | Sim | Sim | Apenas clientes da equipe |
@@ -46,6 +47,7 @@ O perfil `superadmin` permanece no código legado, mas não pode iniciar sessão
 | Simulação, desconto, aprovação, aceite e acordo | Implementado | `backend/app/domain/financial.py` e `backend/app/modules/financeiro.py` |
 | Pagamento demonstrativo, confirmação, estorno e saldo dos títulos | Implementado | `backend/app/modules/financeiro.py` |
 | Dashboard e analytics | Métricas principais e filtros do dashboard implementados | `backend/app/modules/indicadores_ia.py` |
+| Painel do operador | Acionamentos do dia, taxa de contato, tempo médio, média diária, valor prometido, acordos do dia, promessas cumpridas/pendentes/quebradas e últimos acionamentos | `frontend/src/features/painel/TelaPainelOperador.tsx` |
 | Quatro agentes determinísticos | Implementados em modo demo | `backend/app/modules/indicadores_ia.py` e `frontend/src/features/agentes_ia/` |
 | Relatórios CSV e impressão/PDF do navegador | Parcial | `frontend/src/features/relatorios/` |
 | Usuários, perfil, configurações e notificações | Parcial | `backend/app/modules/administracao.py` e respectivas telas |
