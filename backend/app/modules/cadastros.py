@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -30,6 +30,7 @@ QUALIFICATIONS = (
     "nao_localizado",
 )
 MAX_TAGS = 10
+MAX_BATCH = 200
 OPERATOR_CUSTOMER_FIELDS = {"phone", "email", "stage", "qualification", "tags"}
 MAX_TAG_LENGTH = 30
 
@@ -408,31 +409,80 @@ def transfer_customer(
 ):
     def operation(db):
         customer = require_customer_access(db, user, item_id)
-        if not customer.get("portfolio_id"):
-            raise HTTPException(422, "Cliente sem carteira vinculada")
-        portfolio = get_scoped(db, "portfolios", customer["portfolio_id"], user["tenant_id"])
-        target = next(
-            (
-                item
-                for item in db["users"]
-                if item["id"] == payload.operator_id
-                and item["tenant_id"] == user["tenant_id"]
-                and item["role"] == "operator"
-                and item.get("active", True)
-            ),
-            None,
-        )
-        if (
-            not portfolio.get("team_id")
-            or not target
-            or operator_team_id(db, target) != portfolio["team_id"]
-        ):
-            raise HTTPException(422, "Operador não autorizado para esta carteira")
-        previous = customer.get("operator_id")
-        customer["operator_id"] = target["id"]
-        customer["updated_at"] = now()
-        audit(db, user, "transfer", "customers", item_id, f"{previous or '-'} -> {target['id']}")
+        _assign_operator(db, user, customer, payload.operator_id, "transfer")
         return customer
+
+    return change(operation)
+
+
+def _assign_operator(db: dict, user: dict, customer: dict, operator_id: str, action: str) -> None:
+    """Operador de destino precisa pertencer à equipe da carteira do cliente."""
+    if not customer.get("portfolio_id"):
+        raise HTTPException(422, f"Cliente sem carteira vinculada: {customer.get('name', '')}")
+    portfolio = get_scoped(db, "portfolios", customer["portfolio_id"], user["tenant_id"])
+    target = next(
+        (
+            item
+            for item in db["users"]
+            if item["id"] == operator_id
+            and item["tenant_id"] == user["tenant_id"]
+            and item["role"] == "operator"
+            and item.get("active", True)
+        ),
+        None,
+    )
+    if (
+        not portfolio.get("team_id")
+        or not target
+        or operator_team_id(db, target) != portfolio["team_id"]
+    ):
+        raise HTTPException(
+            422, f"Operador não autorizado para a carteira de {customer.get('name', '')}"
+        )
+    previous = customer.get("operator_id")
+    customer["operator_id"] = target["id"]
+    customer["updated_at"] = now()
+    audit(db, user, action, "customers", customer["id"], f"{previous or '-'} -> {target['id']}")
+
+
+class BatchInput(BaseModel):
+    customer_ids: list[str] = Field(min_length=1, max_length=MAX_BATCH)
+    action: Literal["stage", "qualification", "add_tag", "remove_tag", "transfer"]
+    value: str = ""
+
+
+@router.post("/customers/batch")
+def batch_customers(payload: BatchInput, user: dict = Depends(require("admin", "supervisor"))):
+    """Tudo ou nada: um cliente inválido cancela o lote inteiro."""
+    if len(set(payload.customer_ids)) != len(payload.customer_ids):
+        raise HTTPException(422, "Clientes repetidos no lote")
+    tag = ""
+    if payload.action in ("add_tag", "remove_tag"):
+        normalized = {"tags": [payload.value]}
+        _validate_classification(normalized)
+        if not normalized["tags"]:
+            raise HTTPException(422, "Informe o marcador")
+        tag = normalized["tags"][0]
+
+    def operation(db):
+        customers = [
+            get_scoped(db, "customers", cid, user["tenant_id"]) for cid in payload.customer_ids
+        ]
+        for customer in customers:
+            if payload.action == "transfer":
+                _assign_operator(db, user, customer, payload.value, "batch_transfer")
+                continue
+            if payload.action in ("stage", "qualification"):
+                fields = {payload.action: payload.value}
+                _validate_classification(fields)
+            else:
+                tags = [t for t in customer.get("tags", []) if t != tag]
+                fields = {"tags": tags + [tag] if payload.action == "add_tag" else tags}
+                _validate_classification(fields)
+            customer.update(fields)
+            customer["updated_at"] = now()
+            audit(db, user, f"batch_{payload.action}", "customers", customer["id"], payload.value)
+        return {"updated": len(customers)}
 
     return change(operation)
 
