@@ -3,11 +3,12 @@ import { Link } from 'react-router-dom'
 import {
   ArrowLeft, ArrowRightLeft, Bot, CalendarDays, ChevronDown, ClipboardList,
   Clock3, Coins, CreditCard, Download, FileText, Handshake, LayoutGrid,
-  Mail, MapPin, MessageCircle, Paperclip, Pencil, Phone, Plus, UserRound,
+  Mail, MapPin, MessageCircle, Paperclip, Pencil, Phone, Plus, Tags, UserRound, X,
 } from 'lucide-react'
 import { ErrorState, LoadingState } from '../../components/shared/EstadosPagina'
 import { downloadCsv, get, patch, post, type RecordItem, type User } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
+import { qualificationLabels, stageLabels, tagSuggestions } from './classificacao'
 
 type CustomerRecord = {
   customer: RecordItem
@@ -21,7 +22,7 @@ type CustomerRecord = {
   occurrences: RecordItem[]
   summary: {
     balance: string; paid: string; total: string
-    due_date: string | null; delay_days: number; status: string
+    due_date: string | null; delay_days: number; status: string; stage: string
   }
 }
 
@@ -77,6 +78,11 @@ export function CustomerRecordPage({ id }: { id: string }) {
   const [showTransfer, setShowTransfer] = useState(false)
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
+  const [editingClass, setEditingClass] = useState(false)
+  const [stage, setStage] = useState('')
+  const [qualification, setQualification] = useState('')
+  const [tags, setTags] = useState<string[]>([])
+  const [tagInput, setTagInput] = useState('')
   const [operatorId, setOperatorId] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -129,6 +135,33 @@ export function CustomerRecordPage({ id }: { id: string }) {
     finally { setBusy(false) }
   }
 
+  const startClassification = () => {
+    setStage(String(record?.customer.stage || ''))
+    setQualification(String(record?.customer.qualification || ''))
+    setTags(Array.isArray(record?.customer.tags) ? record.customer.tags.map(String) : [])
+    setTagInput('')
+    setEditingClass(true)
+  }
+
+  const addTag = (value: string) => {
+    const tag = value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR')
+    if (tag && !tags.includes(tag)) setTags([...tags, tag])
+    setTagInput('')
+  }
+
+  const saveClassification = async (event: FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await patch(`/customers/${id}`, { data: { stage, qualification, tags } })
+      setMessage('Classificação atualizada.')
+      setEditingClass(false)
+      setRefresh((value) => value + 1)
+    } catch (reason) { setError((reason as Error).message) }
+    finally { setBusy(false) }
+  }
+
   const transfer = async (event: FormEvent) => {
     event.preventDefault()
     if (!operatorId) return
@@ -173,6 +206,7 @@ export function CustomerRecordPage({ id }: { id: string }) {
           <p>{String(customer.kind) === 'company' ? 'CNPJ' : 'CPF'}: {document(customer.document)}</p>
           <p>Contrato: {text(firstContract?.number)}</p>
           <p>Credor: <span className="customer-record-chip">{record.creditor?.name || 'Não informado'}</span></p>
+          <p>Estágio: <span className="customer-record-chip">{stageLabels[summary.stage] || summary.stage}</span></p>
         </div>
         <div className="customer-record-metrics">
           <div><Clock3 size={22} /><span>Tempo de atraso</span><strong className={summary.delay_days ? 'late' : ''}>{summary.delay_days ? `${summary.delay_days} dias` : '—'}</strong></div>
@@ -228,6 +262,30 @@ export function CustomerRecordPage({ id }: { id: string }) {
             </form> : <div className="customer-record-contact-list">
               <div><Phone size={17} /><span>{text(customer.phone)}</span>{manage && phoneLink && <a href={phoneLink}>Ligar</a>}</div>
               <div><Mail size={17} /><span>{text(customer.email)}</span>{manage && Boolean(customer.email) && <a href={`mailto:${customer.email}`}>Enviar</a>}</div>
+            </div>}
+          </Panel>
+          <Panel title="Classificação" icon={Tags} action={manage && <button onClick={() => editingClass ? setEditingClass(false) : startClassification()}><Pencil size={15} /> {editingClass ? 'Cancelar' : 'Editar'}</button>}>
+            {editingClass ? <form className="customer-record-contact-form" onSubmit={saveClassification}>
+              <label>Estágio<select value={stage} onChange={(event) => setStage(event.target.value)}>
+                <option value="">Automático ({stageLabels[summary.stage] || summary.stage})</option>
+                {Object.entries(stageLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select></label>
+              <label>Qualificação<select value={qualification} onChange={(event) => setQualification(event.target.value)}>
+                <option value="">Sem qualificação</option>
+                {Object.entries(qualificationLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select></label>
+              <label>Marcadores<input value={tagInput} list="customer-tag-suggestions" placeholder="Digite e pressione Enter"
+                onChange={(event) => setTagInput(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addTag(tagInput) } }} /></label>
+              <datalist id="customer-tag-suggestions">{tagSuggestions.map((tag) => <option key={tag} value={tag} />)}</datalist>
+              <div className="inline-actions">{tags.map((tag) => <span className="pill" key={tag}>{tag}
+                <button type="button" aria-label={`Remover ${tag}`} onClick={() => setTags(tags.filter((item) => item !== tag))}
+                  style={{ border: 0, background: 'transparent', color: 'inherit', padding: 0, display: 'inline-flex' }}><X size={13} /></button></span>)}</div>
+              <button className="primary-button" disabled={busy}>Salvar classificação</button>
+            </form> : <div className="customer-record-fields">
+              <div><span>Estágio</span><strong>{stageLabels[summary.stage] || summary.stage}{customer.stage ? '' : ' (automático)'}</strong></div>
+              <div><span>Qualificação</span><strong>{qualificationLabels[String(customer.qualification)] || '—'}</strong></div>
+              <div><span>Marcadores</span><strong>{Array.isArray(customer.tags) && customer.tags.length ? customer.tags.join(', ') : '—'}</strong></div>
             </div>}
           </Panel>
           <Panel title="Endereço" icon={MapPin} action={user?.role !== 'operator' && <Link to={`/app/clientes/${id}/editar`}><Pencil size={15} /> Editar</Link>}>

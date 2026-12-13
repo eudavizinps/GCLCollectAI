@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Estágio, qualificação e marcadores do cliente — 13/12/2026
+
+O cliente ganhou `stage` (novo, andamento, suspenso, finalizado), `qualification` (bom pagador, negociador, sem capacidade, contestador, não localizado) e `tags` (até 10 marcadores de até 30 caracteres, normalizados em minúsculas e sem repetição). Sem estágio gravado, o estágio exibido é automático: novo até o primeiro acionamento e em andamento depois. A ficha tem o painel "Classificação" para editar os três campos; o Operador pode alterá-los nos clientes da equipe, além de telefone e e-mail. A pesquisa filtra por estágio, qualificação e marcador e mostra estágio e marcadores na linha do cliente. A fila deixa de oferecer clientes suspensos, finalizados ou marcados como "não ligar" e mostra qualificação e marcadores no atendimento atual.
+
+Verificação: validação testada com valores válidos e inválidos; `npm run build` em `frontend/` passou. Com a sessão do Operador, a API aceitou a classificação, recusou alterar o nome com 403 e a pesquisa encontrou o cliente pelos três filtros. No navegador, a ficha editou a classificação (remoção de marcador, estágio automático e marcador normalizado) e a fila caiu de 15 para 13 clientes ao marcar um "não ligar" e outro "finalizado". As classificações de teste foram desfeitas.
+
 ## Painel do operador — 13/12/2026
 
 A rota `/app/meu-desempenho` mostra a produtividade do usuário da sessão e passou a ser a página inicial do Operador; Administrador e Supervisor também a acessam pelo menu. A API `/api/v1/dashboard/operator` calcula, no horário de Brasília, acionamentos do dia, taxa de contato, tempo médio, média diária dos últimos 7 dias, valor prometido no dia, acordos do dia originados de negociações do usuário e os últimos 10 acionamentos. Promessas dos últimos 30 dias são classificadas como cumpridas (pagamento confirmado do cliente entre a promessa e a data prometida), quebradas (data vencida sem esse pagamento) ou pendentes.

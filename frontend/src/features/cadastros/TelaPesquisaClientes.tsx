@@ -6,11 +6,13 @@ import {
   Phone, Search, SlidersHorizontal, UserRound, UsersRound, X,
 } from 'lucide-react'
 import { get, type Paged } from '../../servicos/api'
+import { qualificationLabels, stageLabels } from './classificacao'
 
 type Filters = {
   q: string
   name: string; document: string; contract: string; phone: string
   creditor_id: string; portfolio_id: string; collection_status: string; agreement_status: string
+  stage: string; qualification: string; tag: string
   due_from: string; due_to: string; amount_from: string; amount_to: string
   delay_from: string; delay_to: string
 }
@@ -19,15 +21,17 @@ type CustomerResult = {
   id: string; name: string; customer_status: string; document: string; phone: string; contract: string
   creditor: string; portfolio: string; amount: string; due_date: string | null
   delay_days: number; status: string; agreement_status: string
+  stage: string; qualification: string; tags: string[]
   can_manage: boolean
 }
 type Option = { id: string; name: string }
-type SearchResponse = Paged<CustomerResult> & { creditors: Option[]; portfolios: Option[] }
+type SearchResponse = Paged<CustomerResult> & { creditors: Option[]; portfolios: Option[]; tags: string[] }
 
 const emptyFilters: Filters = {
   q: '',
   name: '', document: '', contract: '', phone: '', creditor_id: '', portfolio_id: '',
-  collection_status: '', agreement_status: '', due_from: '', due_to: '',
+  collection_status: '', agreement_status: '', stage: '', qualification: '', tag: '',
+  due_from: '', due_to: '',
   amount_from: '', amount_to: '', delay_from: '', delay_to: '',
 }
 
@@ -113,6 +117,7 @@ export function CustomerSearchPage() {
   const [advanced, setAdvanced] = useState(true)
   const [creditors, setCreditors] = useState<Option[]>([])
   const [portfolios, setPortfolios] = useState<Option[]>([])
+  const [tagOptions, setTagOptions] = useState<string[]>([])
   const [rows, setRows] = useState<CustomerResult[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -139,6 +144,7 @@ export function CustomerSearchPage() {
       .then((data) => {
         setCreditors(data.creditors)
         setPortfolios(data.portfolios)
+        setTagOptions(data.tags)
       })
       .catch((reason) => setError((reason as Error).message))
   }, [])
@@ -162,6 +168,7 @@ export function CustomerSearchPage() {
         setTotal(data.total)
         setCreditors(data.creditors)
         setPortfolios(data.portfolios)
+        setTagOptions(data.tags)
         setSelected([])
       })
       .catch((reason) => { if (!controller.signal.aborted) setError((reason as Error).message) })
@@ -238,6 +245,18 @@ export function CustomerSearchPage() {
             { value: '', label: 'Todos' }, { value: 'active', label: 'Acordo ativo' },
             { value: 'paid', label: 'Acordo quitado' }, { value: 'none', label: 'Sem acordo' },
           ])}
+          {choice('Estágio', 'stage', filters, updateFilters, List, [
+            { value: '', label: 'Todos os estágios' },
+            ...Object.entries(stageLabels).map(([value, label]) => ({ value, label })),
+          ])}
+          {choice('Qualificação', 'qualification', filters, updateFilters, ClipboardList, [
+            { value: '', label: 'Todas' },
+            ...Object.entries(qualificationLabels).map(([value, label]) => ({ value, label })),
+          ])}
+          {choice('Marcador', 'tag', filters, updateFilters, List, [
+            { value: '', label: 'Todos' },
+            ...tagOptions.map((tag) => ({ value: tag, label: tag })),
+          ])}
           {range('Vencimento', 'due_from', 'due_to', filters, updateFilters, CalendarDays, 'date')}
           {range('Valor da Dívida', 'amount_from', 'amount_to', filters, updateFilters, Search, 'number')}
           {range('Atraso (dias)', 'delay_from', 'delay_to', filters, updateFilters, CalendarDays, 'number')}
@@ -280,7 +299,7 @@ export function CustomerSearchPage() {
               <td><input type="checkbox" aria-label={`Selecionar ${row.name}`} checked={selected.includes(row.id)} onChange={() => toggleRow(row.id)} /></td>
               <td className="customer-name"><Link to={`/app/clientes/${row.id}`}>{row.name}</Link>
                 {row.customer_status !== 'active' && <span className="customer-inactive">{row.customer_status === 'suspended' ? 'Suspenso' : 'Inativo'}</span>}
-                <small>{row.portfolio}</small></td>
+                <small>{row.portfolio} · {stageLabels[row.stage] || row.stage}{row.tags.length ? ` · ${row.tags.join(', ')}` : ''}</small></td>
               <td>{formatDocument(row.document)}</td><td>{row.contract || '—'}</td><td>{row.creditor || '—'}</td>
               <td>{money.format(Number(row.amount))}</td><td>{formatDate(row.due_date)}</td>
               <td>{row.delay_days ? <span className="customer-delay">{row.delay_days} dias</span> : '—'}</td>

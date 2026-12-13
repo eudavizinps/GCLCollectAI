@@ -26,6 +26,7 @@ O cartão do login foi reduzido novamente para desktop e celular. A opção de e
 | Consultar carteiras operacionais | Sim | Sim | Apenas carteiras da equipe |
 | Registrar ocorrências | Sim | Sim | Apenas clientes da equipe |
 | Atualizar telefone e e-mail | Sim | Sim | Apenas clientes da equipe |
+| Classificar cliente (estágio, qualificação, marcadores) | Sim | Sim | Apenas clientes da equipe |
 | Transferir ficha para outro operador | Sim | Sim | Apenas na equipe da carteira |
 | Consultar agentes de IA demonstrativos | Sim | Sim | Apenas clientes da equipe; sem agente gerencial |
 | Gerenciar usuários | Sim | Não | Não |
