@@ -3,10 +3,11 @@ import { Link, useSearchParams } from 'react-router-dom'
 import {
   CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ClipboardList,
   Eye, FileText, Filter, IdCard, Layers3, List, MoreVertical,
-  Phone, Search, SlidersHorizontal, UserRound, UsersRound, X,
+  Phone, Save, Search, SlidersHorizontal, Trash2, UserRound, UsersRound, X,
 } from 'lucide-react'
-import { get, type Paged } from '../../servicos/api'
-import { qualificationLabels, stageLabels } from './classificacao'
+import { get, post, type Paged, type User } from '../../servicos/api'
+import { useAuth } from '../../app/ContextoAutenticacao'
+import { qualificationLabels, stageLabels, tagSuggestions } from './classificacao'
 
 type Filters = {
   q: string
@@ -38,6 +39,14 @@ const emptyFilters: Filters = {
 const statuses: Record<string, string> = {
   overdue: 'Em atraso', due_today: 'Vence hoje', collection: 'Em cobrança',
   agreement: 'Acordo ativo', paid: 'Quitado',
+}
+
+const batchActions: Record<string, string> = {
+  stage: 'Alterar estágio',
+  qualification: 'Alterar qualificação',
+  add_tag: 'Adicionar marcador',
+  remove_tag: 'Remover marcador',
+  transfer: 'Distribuir para operador',
 }
 
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -124,6 +133,18 @@ export function CustomerSearchPage() {
   const [size, setSize] = useState(10)
   const [sort, setSort] = useState('due_asc')
   const [selected, setSelected] = useState<string[]>([])
+  const { user } = useAuth()
+  // shortcut: filtros salvos ficam no navegador; mover para a API se precisarem acompanhar o usuário entre dispositivos.
+  const savedKey = `collectai-filtros-${user?.id}`
+  const [saved, setSaved] = useState<Record<string, Filters>>(() =>
+    JSON.parse(localStorage.getItem(savedKey) || '{}'),
+  )
+  const [savedName, setSavedName] = useState('')
+  const [batchAction, setBatchAction] = useState('stage')
+  const [batchValue, setBatchValue] = useState('')
+  const [operators, setOperators] = useState<User[]>([])
+  const [notice, setNotice] = useState('')
+  const [batchBusy, setBatchBusy] = useState(false)
   const [openMenu, setOpenMenu] = useState<string | null>(null)
   const [loading, setLoading] = useState(Boolean(query.trim()))
   const [error, setError] = useState('')
@@ -201,6 +222,56 @@ export function CustomerSearchPage() {
     setError('')
     setPage(1)
   }
+  const storeSaved = (next: Record<string, Filters>) => {
+    setSaved(next)
+    localStorage.setItem(savedKey, JSON.stringify(next))
+  }
+  const saveCurrent = () => {
+    const name = window.prompt('Nome do filtro')?.trim()
+    if (!name || !hasCriteria(filters)) return
+    storeSaved({ ...saved, [name]: { ...filters, q: '' } })
+    setSavedName(name)
+  }
+  const applySaved = (name: string) => {
+    setSavedName(name)
+    const next = saved[name]
+    if (!next) return
+    setFilters({ ...emptyFilters, ...next })
+    setApplied({ ...emptyFilters, ...next })
+    setPage(1)
+    setHasSearched(true)
+  }
+  const removeSaved = () => {
+    const { [savedName]: _removed, ...rest } = saved
+    storeSaved(rest)
+    setSavedName('')
+  }
+  useEffect(() => {
+    if (batchAction !== 'transfer' || !selected.length) return
+    get<User[]>(`/operators?customer_id=${encodeURIComponent(selected[0])}`)
+      .then(setOperators)
+      .catch((reason) => setError((reason as Error).message))
+  }, [batchAction, selected])
+  const applyBatch = async () => {
+    if (!window.confirm(`${batchActions[batchAction]} em ${selected.length} cliente(s)?`)) return
+    setBatchBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await post<{ updated: number }>('/customers/batch', {
+        customer_ids: selected,
+        action: batchAction,
+        value: batchValue,
+      })
+      setNotice(`${result.updated} cliente(s) atualizado(s).`)
+      setBatchValue('')
+      setApplied({ ...applied })
+    } catch (reason) {
+      setError((reason as Error).message)
+    } finally {
+      setBatchBusy(false)
+    }
+  }
   const toggleRow = (id: string) => setSelected((current) =>
     current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
   )
@@ -218,6 +289,15 @@ export function CustomerSearchPage() {
       <div className="customer-panel-heading">
         <h2><Filter size={21} /> Filtros de Pesquisa</h2>
         <div className="customer-panel-actions">
+          <select aria-label="Filtros salvos" className="customer-outline-button" value={savedName}
+            onChange={(event) => applySaved(event.target.value)}>
+            <option value="">Filtros salvos</option>
+            {Object.keys(saved).map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+          {savedName && <button type="button" className="customer-outline-button" onClick={removeSaved}
+            aria-label={`Excluir filtro ${savedName}`}><Trash2 size={16} /></button>}
+          <button type="button" className="customer-outline-button" onClick={saveCurrent}
+            disabled={!hasCriteria(filters)}><Save size={16} /> Salvar Filtro</button>
           <button type="button" className="customer-outline-button" onClick={clear}><X size={16} /> Limpar Filtros</button>
           <button type="button" className="customer-outline-button" aria-expanded={advanced}
             onClick={() => setAdvanced(!advanced)}><SlidersHorizontal size={17} /> Filtros Avançados <ChevronDown size={15} /></button>
@@ -286,6 +366,42 @@ export function CustomerSearchPage() {
         </div>
       </div>
       {error && <div className="error-banner" role="alert">{error}</div>}
+      {notice && <div className="success-banner" role="status">{notice}</div>}
+      {selected.length > 0 && user?.role !== 'operator' && <div className="customer-filters-grid" aria-label="Ações em lote">
+        <label className="customer-filter"><span>Ação em lote ({selected.length} selecionado(s))</span>
+          <span className="customer-input"><select value={batchAction}
+            onChange={(event) => { setBatchAction(event.target.value); setBatchValue('') }}>
+            {Object.entries(batchActions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></span>
+        </label>
+        <label className="customer-filter"><span>Valor</span>
+          <span className="customer-input">
+            {batchAction === 'stage' && <select value={batchValue} onChange={(event) => setBatchValue(event.target.value)}>
+              <option value="">Automático</option>
+              {Object.entries(stageLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>}
+            {batchAction === 'qualification' && <select value={batchValue} onChange={(event) => setBatchValue(event.target.value)}>
+              <option value="">Sem qualificação</option>
+              {Object.entries(qualificationLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>}
+            {(batchAction === 'add_tag' || batchAction === 'remove_tag') && <>
+              <input value={batchValue} list="batch-tag-suggestions" placeholder="Marcador"
+                onChange={(event) => setBatchValue(event.target.value)} />
+              <datalist id="batch-tag-suggestions">
+                {[...new Set([...tagSuggestions, ...tagOptions])].map((tag) => <option key={tag} value={tag} />)}
+              </datalist>
+            </>}
+            {batchAction === 'transfer' && <select value={batchValue} onChange={(event) => setBatchValue(event.target.value)}>
+              <option value="">Selecione o operador</option>
+              {operators.map((operator) => <option key={operator.id} value={operator.id}>{operator.name}</option>)}
+            </select>}
+          </span>
+        </label>
+        <button type="button" className="customer-search-button" onClick={() => void applyBatch()}
+          disabled={batchBusy || (['add_tag', 'remove_tag', 'transfer'].includes(batchAction) && !batchValue.trim())}>
+          Aplicar aos selecionados
+        </button>
+      </div>}
       <div className="customer-table-scroll">
         <table className="customer-results-table">
           <thead><tr>

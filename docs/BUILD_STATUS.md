@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Ações em lote e filtros salvos na pesquisa de clientes — 13/12/2026
+
+Administrador e Supervisor podem selecionar clientes na pesquisa e aplicar, de uma vez, estágio, qualificação, inclusão ou remoção de marcador e transferência de operador. A rota `POST /api/v1/customers/batch` aceita até 200 clientes, recusa IDs repetidos e é tudo ou nada: se um cliente falhar (fora do tenant, operador fora da equipe da carteira, valor inválido), nenhum é alterado. Cada cliente alterado gera auditoria `batch_<ação>`. A transferência individual e a em lote usam a mesma validação. Os filtros da pesquisa podem ser salvos com nome, reaplicados e excluídos; ficam no navegador (`localStorage`), por usuário, e não são compartilhados entre máquinas.
+
+Verificação: `npm run build` em `frontend/` passou. Pela API, o lote alterou estágio, incluiu e removeu marcador sem duplicar, recusou qualificação inválida, IDs repetidos e lista vazia com 422, recusou o Operador com 403 e, com operador inválido, cancelou o lote inteiro com 422; a transferência individual continuou funcionando. No navegador, como Supervisor, a barra de lote aplicou um marcador a dois clientes e o filtro salvo foi reaplicado depois de limpar a pesquisa; como Operador, a barra de lote não aparece. Os dados de teste foram restaurados.
+
 ## Encargos, periodicidade e quebra de acordo — 13/12/2026
 
 A simulação de negociação calcula encargos sobre títulos vencidos: multa de 2%, juros de mora de 1% ao mês pro rata dia e honorários de 10% sobre saldo, multa e juros. O desconto incide sobre o valor atualizado. As parcelas podem ser mensais, quinzenais ou semanais, e a negociação guarda o motivo da inadimplência (opcional). No aceite, a diferença entre o valor acordado e o saldo do título vai para `charges` quando há encargos ou para `discount` quando há desconto. A rota `POST /api/v1/agreements/{id}/break` quebra um acordo ativo com motivo (atraso de parcela, desistência, renegociação ou outro) e observação: cada título volta ao saldo original menos o que já foi pago nele, o ajuste do aceite é desfeito, a negociação fica como quebrada e os títulos ficam livres para nova proposta. A quebra é recusada se houver pagamento pendente. Os percentuais são fixos em `backend/app/domain/financial.py`; não há quebra automática por atraso.

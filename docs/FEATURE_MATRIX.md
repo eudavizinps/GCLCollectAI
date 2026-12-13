@@ -29,6 +29,8 @@ O cartão do login foi reduzido novamente para desktop e celular. A opção de e
 | Classificar cliente (estágio, qualificação, marcadores) | Sim | Sim | Apenas clientes da equipe |
 | Transferir ficha para outro operador | Sim | Sim | Apenas na equipe da carteira |
 | Quebrar acordo com motivo | Sim | Sim | Apenas clientes da equipe |
+| Ações em lote na pesquisa de clientes (estágio, qualificação, marcador, transferência) | Sim | Sim | Não |
+| Salvar filtros da pesquisa de clientes | Sim | Sim | Sim |
 | Consultar agentes de IA demonstrativos | Sim | Sim | Apenas clientes da equipe; sem agente gerencial |
 | Gerenciar usuários | Sim | Não | Não |
 | Relatórios financeiros e analytics | Sim | Sim | Não |
@@ -49,6 +51,7 @@ O perfil `superadmin` permanece no código legado, mas não pode iniciar sessão
 | Simulação, desconto, aprovação, aceite e acordo | Implementado | `backend/app/domain/financial.py` e `backend/app/modules/financeiro.py` |
 | Pagamento demonstrativo, confirmação, estorno e saldo dos títulos | Implementado | `backend/app/modules/financeiro.py` |
 | Dashboard e analytics | Métricas principais e filtros do dashboard implementados | `backend/app/modules/indicadores_ia.py` |
+| Pesquisa de clientes: ações em lote e filtros salvos | Até 200 clientes por ação, tudo ou nada, com auditoria por cliente; filtros salvos no navegador, por usuário | `backend/app/modules/cadastros.py` e `frontend/src/features/cadastros/TelaPesquisaClientes.tsx` |
 | Painel do operador | Acionamentos do dia, taxa de contato, tempo médio, média diária, valor prometido, acordos do dia, promessas cumpridas/pendentes/quebradas e últimos acionamentos | `frontend/src/features/painel/TelaPainelOperador.tsx` |
 | Quatro agentes determinísticos | Implementados em modo demo | `backend/app/modules/indicadores_ia.py` e `frontend/src/features/agentes_ia/` |
 | Relatórios CSV e impressão/PDF do navegador | Parcial | `frontend/src/features/relatorios/` |
