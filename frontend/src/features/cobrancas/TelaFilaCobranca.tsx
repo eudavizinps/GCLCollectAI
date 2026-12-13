@@ -19,7 +19,7 @@ const RESULTS = [
   { code: 'telefone_incorreto', label: 'Número incorreto', contact: false },
 ]
 
-const resultLabel = (code: unknown) =>
+export const resultLabel = (code: unknown) =>
   RESULTS.find((r) => r.code === code)?.label ?? String(code).replaceAll('_', ' ')
 
 const money = (value: unknown) =>
@@ -27,7 +27,7 @@ const money = (value: unknown) =>
 
 const scheduledFor = (o: RecordItem) => String(o.callback_at || o.promise_date)
 
-const formatDuration = (seconds: number) =>
+export const formatDuration = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 
 export function QueuePage() {

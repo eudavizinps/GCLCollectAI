@@ -1,7 +1,7 @@
 export type Role = 'admin' | 'supervisor' | 'operator'
 
 export const homePath = (role: string) =>
-  role === 'operator' ? '/app/cobrancas/fila' : '/app/dashboard'
+  role === 'operator' ? '/app/meu-desempenho' : '/app/dashboard'
 
 export function canAccessPath(role: string, path: string): boolean {
   if (!['admin', 'supervisor', 'operator'].includes(role)) return false

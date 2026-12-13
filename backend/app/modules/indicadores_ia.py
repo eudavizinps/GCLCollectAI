@@ -148,6 +148,103 @@ def dashboard(
     return overview(read(), user["tenant_id"], days, creditor_id, portfolio_id)
 
 
+# Brasil sem horário de verão desde 2019; evita depender de tzdata no Windows.
+BR_TZ = timezone(timedelta(hours=-3))
+PROMISE_WINDOW_DAYS = 30
+
+
+def _local_day(iso: str) -> str:
+    return datetime.fromisoformat(iso).astimezone(BR_TZ).date().isoformat()
+
+
+def operator_overview(db: dict, user: dict, today: date | None = None) -> dict:
+    """Produtividade do próprio usuário: acionamentos, promessas e acordos."""
+    tenant_id = user["tenant_id"]
+    today = today or datetime.now(BR_TZ).date()
+    today_iso = today.isoformat()
+    calls = [
+        o
+        for o in scoped(db, "occurrences", tenant_id)
+        if o.get("operator_id") == user["id"] and o.get("at")
+    ]
+    calls_today = [o for o in calls if _local_day(o["at"]) == today_iso]
+    timed = [int(o["duration_seconds"]) for o in calls_today if "duration_seconds" in o]
+    contacts = sum(o.get("result") == "com_contato" for o in calls_today)
+    week = [(today - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
+    per_day = defaultdict(lambda: [0, 0])
+    for o in calls:
+        day = _local_day(o["at"])
+        per_day[day][0] += 1
+        per_day[day][1] += o.get("result") == "com_contato"
+
+    confirmed = [
+        p
+        for p in scoped(db, "payments", tenant_id)
+        if p["status"] == "confirmed" and p.get("confirmed_at")
+    ]
+    window = (today - timedelta(days=PROMISE_WINDOW_DAYS)).isoformat()
+    promises = {"pending": 0, "kept": 0, "broken": 0}
+    promised_today = Decimal("0.00")
+    for o in calls:
+        if not o.get("promise_date") or _local_day(o["at"]) < window:
+            continue
+        if _local_day(o["at"]) == today_iso:
+            promised_today += money(o["promise_amount"])
+        kept = any(
+            p["customer_id"] == o["customer_id"]
+            and o["at"] <= p["confirmed_at"]
+            and _local_day(p["confirmed_at"]) <= o["promise_date"]
+            for p in confirmed
+        )
+        status = "kept" if kept else "broken" if o["promise_date"] < today_iso else "pending"
+        promises[status] += 1
+
+    my_negotiations = {
+        n["id"]
+        for n in scoped(db, "negotiations", tenant_id)
+        if n.get("created_by") == user["id"]
+    }
+    agreements_today = [
+        a
+        for a in scoped(db, "agreements", tenant_id)
+        if a.get("negotiation_id") in my_negotiations
+        and _local_day(a["created_at"]) == today_iso
+    ]
+    names = {c["id"]: c["name"] for c in scoped(db, "customers", tenant_id)}
+    recent = sorted(calls, key=lambda o: o["at"], reverse=True)[:10]
+    return {
+        "date": today_iso,
+        "calls_today": len(calls_today),
+        "contacts_today": contacts,
+        "contact_rate": round(contacts / len(calls_today) * 100, 1) if calls_today else 0,
+        "avg_seconds": round(sum(timed) / len(timed)) if timed else 0,
+        "daily_average": round(sum(per_day[d][0] for d in week) / len(week), 1),
+        "promised_today": str(promised_today),
+        "promises": promises,
+        "agreements_today": len(agreements_today),
+        "agreements_today_total": str(
+            sum((money(a["total"]) for a in agreements_today), Decimal("0.00"))
+        ),
+        "week": [{"day": d, "calls": per_day[d][0], "contacts": per_day[d][1]} for d in week],
+        "recent": [
+            {
+                "id": o["id"],
+                "at": o["at"],
+                "customer_id": o["customer_id"],
+                "customer": names.get(o["customer_id"], ""),
+                "type": o.get("type"),
+                "result": o.get("result"),
+                "duration_seconds": o.get("duration_seconds"),
+            }
+            for o in recent
+        ],
+    }
+
+
+@router.get("/dashboard/operator")
+def operator_dashboard(user: dict = Depends(current_user)):
+    return operator_overview(read(), user)
+
 class AIInput(BaseModel):
     customer_id: str | None = None
     question: str = ""

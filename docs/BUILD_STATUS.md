@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Painel do operador — 13/12/2026
+
+A rota `/app/meu-desempenho` mostra a produtividade do usuário da sessão e passou a ser a página inicial do Operador; Administrador e Supervisor também a acessam pelo menu. A API `/api/v1/dashboard/operator` calcula, no horário de Brasília, acionamentos do dia, taxa de contato, tempo médio, média diária dos últimos 7 dias, valor prometido no dia, acordos do dia originados de negociações do usuário e os últimos 10 acionamentos. Promessas dos últimos 30 dias são classificadas como cumpridas (pagamento confirmado do cliente entre a promessa e a data prometida), quebradas (data vencida sem esse pagamento) ou pendentes.
+
+Verificação: `python -m unittest tests.test_painel_operador` em `backend/` passou, cobrindo a virada de dia em Brasília, o filtro por operador e a classificação das promessas. `npm run build` em `frontend/` passou. No navegador, o login do Operador abriu o painel com os acionamentos registrados nos testes anteriores.
+
 ## Promessa de pagamento e retorno agendado — 13/12/2026
 
 No acionamento, o resultado "Promessa de pagamento" exige data e valor, e "Pediu retorno" exige data e hora. A ocorrência guarda `promise_date`, `promise_amount` (decimal com duas casas) e `callback_at`; a API recusa com 422 promessa sem data ou valor, valor não positivo, datas inválidas e retorno sem horário. O cadastro genérico de ocorrências ganhou os mesmos campos. A fila mostra "Meus agendamentos" com as promessas e retornos do operador cujo cliente não teve contato posterior, ordenados por data e marcados como atrasado, hoje ou com a data futura. A agenda é calculada a partir das 100 ocorrências mais recentes carregadas pela fila.

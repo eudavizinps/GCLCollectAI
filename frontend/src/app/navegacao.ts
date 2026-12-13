@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Settings,
   CircleUserRound,
+  Gauge,
 } from 'lucide-react'
 
 export const navigation = [
@@ -29,6 +30,7 @@ export const navigation = [
     group: 'Visão geral',
     links: [
       { path: '/app/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      { path: '/app/meu-desempenho', label: 'Meu desempenho', icon: Gauge },
       { path: '/app/notificacoes', label: 'Notificações', icon: Bell },
     ],
   },
