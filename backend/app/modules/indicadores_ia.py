@@ -126,7 +126,7 @@ def overview(
             round(float(recovered / denominator * 100), 1) if denominator else 0
         ),
         "active_negotiations": sum(
-            n["status"] in ("draft", "pending_approval", "approved")
+            n["status"] in ("draft", "pending_approval", "approved", "counter_offer")
             for n in negotiations
         ),
         "by_portfolio": [

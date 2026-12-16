@@ -9,7 +9,13 @@ from app.core.seguranca import current_user, require
 from app.core.storage import change, read
 from app.domain.permissoes import require_customer_access, require_record_access
 from app.domain.comum import audit, get_scoped, new_id, notify, now, scoped
-from app.domain.financial import break_agreement, money, simulate
+from app.domain.financial import (
+    OPEN_NEGOTIATION,
+    break_agreement,
+    money,
+    set_status,
+    simulate,
+)
 
 router = APIRouter(tags=["finance"])
 
@@ -21,7 +27,7 @@ class SimulationInput(BaseModel):
     down_payment: Decimal = Decimal("0")
     installments: int = Field(1, ge=1, le=60)
     first_due: date
-    frequency: Literal["mensal", "quinzenal", "semanal"] = "mensal"
+    frequency: str = "mensal"  # validada em simulate
     default_reason: str = ""
     component_discounts: dict[str, Decimal] | None = None
     calc_date: date | None = None
@@ -45,7 +51,7 @@ def create_negotiation(
         busy = {
             title
             for n in scoped(db, "negotiations", user["tenant_id"])
-            if n["status"] in ("draft", "pending_approval", "approved", "accepted")
+            if n["status"] in OPEN_NEGOTIATION
             for title in n["receivable_ids"]
         }
         if busy.intersection(payload.receivable_ids):
@@ -54,10 +60,10 @@ def create_negotiation(
             "id": new_id(),
             "tenant_id": user["tenant_id"],
             **result,
-            "status": "pending_approval" if result["requires_approval"] else "draft",
             "created_at": now(),
             "created_by": user["id"],
         }
+        set_status(item, "pending_approval" if result["requires_approval"] else "draft", user["name"])
         db["records"].setdefault("negotiations", []).append(item)
         audit(db, user, "create", "negotiations", item["id"])
         if result["requires_approval"]:
@@ -82,7 +88,7 @@ def approve(item_id: str, user: dict = Depends(require("admin", "supervisor"))):
         item = get_scoped(db, "negotiations", item_id, user["tenant_id"])
         if item["status"] != "pending_approval":
             raise HTTPException(409, "Negociação não aguarda aprovação")
-        item["status"] = "approved"
+        set_status(item, "approved", user["name"])
         audit(db, user, "approve", "negotiations", item_id)
         return item
 
@@ -102,7 +108,7 @@ def reject(
         item = get_scoped(db, "negotiations", item_id, user["tenant_id"])
         if item["status"] != "pending_approval":
             raise HTTPException(409, "Negociação não aguarda aprovação")
-        item["status"] = "rejected"
+        set_status(item, "rejected", user["name"], payload.reason)
         item["rejection_reason"] = payload.reason
         audit(db, user, "reject", "negotiations", item_id, payload.reason)
         return item
@@ -116,9 +122,9 @@ def accept(
 ):
     def operation(db):
         item = require_record_access(db, "negotiations", item_id, user)
-        if item["status"] not in ("draft", "approved"):
+        if item["status"] not in ("draft", "approved", "counter_offer"):
             raise HTTPException(409, "Negociação não pode ser aceita")
-        item["status"] = "accepted"
+        set_status(item, "accepted", user["name"])
         titles = [
             get_scoped(db, "receivables", title_id, user["tenant_id"])
             for title_id in item["receivable_ids"]
@@ -181,6 +187,111 @@ def accept(
     return change(operation)
 
 
+class CounterInput(BaseModel):
+    discount_pct: Decimal = Decimal("0")
+    down_payment: Decimal = Decimal("0")
+    installments: int = Field(1, ge=1, le=60)
+    first_due: date
+    note: str = Field(max_length=500)
+
+
+@router.post("/negotiations/{item_id}/counter")
+def counter_offer(
+    item_id: str,
+    payload: CounterInput,
+    user: dict = Depends(require("admin", "supervisor")),
+):
+    if not payload.note.strip():
+        raise HTTPException(422, "Informe o motivo")
+
+    def operation(db):
+        item = get_scoped(db, "negotiations", item_id, user["tenant_id"])
+        if item["status"] != "pending_approval":
+            raise HTTPException(409, "Negociação não aguarda aprovação")
+        # condições novas, mesmos títulos; o servidor recalcula tudo
+        item.update(simulate(
+            db, user["tenant_id"], item["customer_id"], item["receivable_ids"],
+            frequency=item.get("frequency", "mensal"),
+            default_reason=item.get("default_reason", ""),
+            **payload.model_dump(exclude={"note"}),
+        ))
+        set_status(item, "counter_offer", user["name"], payload.note.strip())
+        audit(db, user, "counter", "negotiations", item_id, payload.note.strip())
+        return item
+
+    return change(operation)
+
+
+@router.post("/negotiations/{item_id}/cancel")
+def cancel(
+    item_id: str,
+    payload: DecisionInput,
+    user: dict = Depends(require("admin", "supervisor", "operator")),
+):
+    if not payload.reason.strip():
+        raise HTTPException(422, "Informe o motivo")
+
+    def operation(db):
+        item = require_record_access(db, "negotiations", item_id, user)
+        if item["status"] not in ("draft", "pending_approval", "approved", "counter_offer"):
+            raise HTTPException(409, "Negociação não pode ser cancelada")
+        set_status(item, "cancelled", user["name"], payload.reason.strip())
+        audit(db, user, "cancel", "negotiations", item_id, payload.reason.strip())
+        return item
+
+    return change(operation)
+
+
+class DueDateInput(BaseModel):
+    due_date: date
+    reason: str = Field(max_length=500)
+
+
+@router.post("/agreements/{item_id}/installments/{number}/due")
+def change_due_date(
+    item_id: str,
+    number: int,
+    payload: DueDateInput,
+    user: dict = Depends(require("admin", "supervisor")),
+):
+    if not payload.reason.strip():
+        raise HTTPException(422, "Informe o motivo")
+
+    def operation(db):
+        agreement = get_scoped(db, "agreements", item_id, user["tenant_id"])
+        if agreement["status"] != "active":
+            raise HTTPException(409, "Somente acordo ativo pode ser alterado")
+        schedule = agreement["schedule"]
+        index = next((i for i, p in enumerate(schedule) if p["number"] == number), None)
+        if index is None:
+            raise HTTPException(404, "Parcela não encontrada")
+        part = schedule[index]
+        if money(part["paid"]) >= money(part["amount"]):
+            raise HTTPException(409, "Parcela já paga")
+        new = payload.due_date.isoformat()
+        # a ordem das parcelas define a alocação dos pagamentos
+        if payload.due_date < date.today() or (index and new <= schedule[index - 1]["due_date"]) or (
+            index + 1 < len(schedule) and new >= schedule[index + 1]["due_date"]
+        ):
+            raise HTTPException(422, "Vencimento deve ficar entre hoje e as parcelas vizinhas")
+        agreement.setdefault("history", []).append({
+            "at": now(), "by": user["name"], "number": number,
+            "from": part["due_date"], "to": new, "reason": payload.reason.strip(),
+        })
+        part["due_date"] = new
+        audit(db, user, "due_date", "agreements", item_id, payload.reason.strip())
+        return agreement
+
+    return change(operation)
+
+
+def open_amount(agreement: dict, number: int) -> Decimal:
+    part = next((p for p in agreement["schedule"] if p["number"] == number), None)
+    if not part:
+        raise HTTPException(422, "Parcela não encontrada")
+    return money(part["amount"]) - money(part["paid"])
+
+
 class BreakInput(BaseModel):
     reason: str
     note: str = Field("", max_length=500)
@@ -194,7 +305,9 @@ def break_agreement_api(
 ):
     def operation(db):
         agreement = require_record_access(db, "agreements", item_id, user)
-        break_agreement(db, agreement, user["tenant_id"], payload.reason, payload.note.strip())
+        break_agreement(
+            db, agreement, user["tenant_id"], payload.reason, payload.note.strip(), user["name"]
+        )
         audit(db, user, "break", "agreements", item_id, payload.reason)
         return agreement
 
@@ -206,6 +319,7 @@ class PaymentInput(BaseModel):
     amount: Decimal
     method: str
     reference: str = ""
+    installment: int | None = None
 
 
 @router.post("/payments")
@@ -231,6 +345,8 @@ def create_payment(
             "outro",
         ):
             raise HTTPException(422, "Método inválido")
+        if payload.installment is not None and amount > open_amount(agreement, payload.installment):
+            raise HTTPException(422, "Pagamento excede o valor em aberto da parcela")
         item = {
             "id": new_id(),
             "tenant_id": user["tenant_id"],
@@ -239,6 +355,7 @@ def create_payment(
             "amount": str(amount),
             "method": payload.method,
             "reference": payload.reference,
+            "installment": payload.installment,
             "status": "pending",
             "created_at": now(),
         }
@@ -263,12 +380,16 @@ def confirm_payment(item_id: str, user: dict = Depends(require("admin", "supervi
         amount = money(payment["amount"])
         if amount > money(agreement["balance"]):
             raise HTTPException(409, "Saldo insuficiente para confirmação")
+        chosen = payment.get("installment")
+        if chosen is not None and amount > open_amount(agreement, chosen):
+            raise HTTPException(409, "A parcela escolhida não comporta mais este valor")
         agreement["paid"] = str(money(agreement["paid"]) + amount)
         agreement["balance"] = str(money(agreement["balance"]) - amount)
         agreement["status"] = "paid" if money(agreement["balance"]) == 0 else "active"
         remaining = amount
         installment_allocations = []
-        for installment in agreement["schedule"]:
+        # a parcela escolhida recebe primeiro; as demais seguem a ordem
+        for installment in sorted(agreement["schedule"], key=lambda p: p["number"] != chosen):
             due = money(installment["amount"]) - money(installment["paid"])
             allocated = min(remaining, due)
             installment["paid"] = str(money(installment["paid"]) + allocated)

@@ -5,6 +5,7 @@ import { PageHeader } from '../../components/shared/CabecalhoPagina'
 import { EmptyState, ErrorState, LoadingState } from '../../components/shared/EstadosPagina'
 import { downloadCsv, fetchAll, get, post, type Paged, type RecordItem } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
+import { AgreementSchedule, frequencies, Proposal } from './PropostaAcordo'
 
 type Simulation = {
   original: string
@@ -34,6 +35,8 @@ const brl = (value: unknown) =>
 const statusName: Record<string, string> = {
   draft: 'Rascunho',
   pending_approval: 'Aguardando aprovação',
+  counter_offer: 'Contraproposta',
+  cancelled: 'Cancelada',
   approved: 'Aprovada',
   rejected: 'Rejeitada',
   accepted: 'Aceita',
@@ -97,6 +100,7 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
   const [due, setDue] = useState(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10))
   const [simulation, setSimulation] = useState<Simulation | null>(null)
   const [agreementId, setAgreementId] = useState('')
+  const [installment, setInstallment] = useState<string | null>(null)
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState('pix')
   const [busy, setBusy] = useState(false)
@@ -178,14 +182,26 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
       setBusy(false)
     }
   }
+  // o que veio no link vale até o usuário escolher outro
+  const chosenAgreement = agreementId || params.get('agreement_id') || ''
+  const chosenInstallment = installment ?? params.get('installment') ?? ''
+  const openParts = (
+    (agreements.find((a) => a.id === chosenAgreement)?.schedule || []) as Simulation['schedule']
+  ).filter((p) => Number(p.paid) < Number(p.amount))
   const createPayment = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
     setError('')
     try {
-      await post('/payments', { agreement_id: agreementId, amount, method })
+      await post('/payments', {
+        agreement_id: chosenAgreement,
+        amount,
+        method,
+        ...(chosenInstallment && { installment: Number(chosenInstallment) }),
+      })
       setMessage('Pagamento demonstrativo registrado. Aguarda confirmação de supervisor.')
       setAgreementId('')
+      setInstallment('')
       setAmount('')
       reload()
     } catch (err) {
@@ -296,9 +312,11 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                     setSimulation(null)
                   }}
                 >
-                  <option value="mensal">Mensal</option>
-                  <option value="quinzenal">Quinzenal</option>
-                  <option value="semanal">Semanal</option>
+                  {Object.entries(frequencies).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label>
@@ -509,7 +527,7 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
           </div>
         </div>
         {section === 'negotiations' && (
-          <div className="panel">
+          <div className="panel no-print">
             <h2>Decisão</h2>
             <p>{String(detail.policy)}</p>
             <div className="inline-actions">
@@ -534,7 +552,7 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                   </button>
                 </>
               )}
-              {['draft', 'approved'].includes(String(detail.status)) && (
+              {['draft', 'approved', 'counter_offer'].includes(String(detail.status)) && (
                 <button
                   className="primary-button"
                   disabled={busy}
@@ -551,20 +569,26 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
             </div>
           </div>
         )}
+        {section === 'negotiations' && (
+          <Proposal
+            key={detail.id}
+            detail={detail}
+            supervisor={supervisor}
+            busy={busy}
+            run={run}
+            statusName={statusName}
+          />
+        )}
         {section === 'agreements' && (
           <div className="panel">
             <h2>Parcelas</h2>
-            {Array.isArray(detail.schedule) &&
-              (detail.schedule as Simulation['schedule']).map((row) => (
-                <div className="schedule-row" key={row.number}>
-                  <span>
-                    {row.number === 0 ? 'Entrada' : `Parcela ${row.number}`} · {row.due_date}
-                  </span>
-                  <strong>
-                    {brl(row.paid)} / {brl(row.amount)}
-                  </strong>
-                </div>
-              ))}
+            <AgreementSchedule
+              key={detail.id}
+              detail={detail}
+              supervisor={supervisor}
+              busy={busy}
+              run={run}
+            />
             <div className="inline-actions">
               {detail.status === 'active' && (
                 <Link className="primary-button" to={`/app/pagamentos?agreement_id=${detail.id}`}>
@@ -685,8 +709,11 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
               Acordo
               <select
                 required
-                value={agreementId || params.get('agreement_id') || ''}
-                onChange={(e) => setAgreementId(e.target.value)}
+                value={chosenAgreement}
+                onChange={(e) => {
+                  setAgreementId(e.target.value)
+                  setInstallment('')
+                }}
               >
                 <option value="">Selecione...</option>
                 {agreements
@@ -708,6 +735,18 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
               />
+            </label>
+            <label>
+              Parcela
+              <select value={chosenInstallment} onChange={(e) => setInstallment(e.target.value)}>
+                <option value="">Seguir a ordem</option>
+                {openParts.map((p) => (
+                  <option key={p.number} value={p.number}>
+                    {p.number === 0 ? 'Entrada' : `Parcela ${p.number}`} · em aberto{' '}
+                    {brl(Number(p.amount) - Number(p.paid))}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               Método

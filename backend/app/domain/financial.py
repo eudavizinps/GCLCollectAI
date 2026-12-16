@@ -12,7 +12,12 @@ ZERO = Decimal("0.00")
 FINE_PCT = Decimal("2")  # multa única sobre o saldo vencido
 MONTHLY_INTEREST_PCT = Decimal("1")  # juros de mora ao mês, pro rata dia
 FEES_PCT = Decimal("10")  # honorários sobre saldo + multa + juros
-INTERVAL_DAYS = {"mensal": 30, "quinzenal": 15, "semanal": 7}
+INTERVAL_DAYS = {
+    "semanal": 7, "quinzenal": 15, "mensal": 30, "bimestral": 60, "trimestral": 90,
+    "quadrimestral": 120, "semestral": 180, "anual": 360,
+}
+# propostas nesses status seguram os títulos
+OPEN_NEGOTIATION = ("draft", "pending_approval", "approved", "counter_offer", "accepted")
 DEFAULT_REASONS = (
     "desemprego",
     "reducao_renda",
@@ -242,7 +247,17 @@ def simulate(
     }
 
 
-def break_agreement(db: dict, agreement: dict, tenant_id: str, reason: str, note: str) -> None:
+def set_status(negotiation: dict, status: str, by: str, note: str = "") -> None:
+    negotiation["status"] = status
+    negotiation.setdefault("history", []).append({
+        "status": status, "at": now(), "by": by, "note": note,
+        "total": negotiation.get("total"), "installments": negotiation.get("installments"),
+    })
+
+
+def break_agreement(
+    db: dict, agreement: dict, tenant_id: str, reason: str, note: str, by: str = ""
+) -> None:
     """Desfaz o acordo: títulos voltam ao saldo original menos o que foi pago neles."""
     if agreement["status"] != "active":
         raise HTTPException(409, "Somente acordo ativo pode ser quebrado")
@@ -280,4 +295,4 @@ def break_agreement(db: dict, agreement: dict, tenant_id: str, reason: str, note
         None,
     )
     if negotiation:
-        negotiation["status"] = "broken"
+        set_status(negotiation, "broken", by, note)

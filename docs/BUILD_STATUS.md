@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Proposta e acordo — 16/12/2026
+
+A proposta ganhou contraproposta (supervisor informa novas condições e o servidor recalcula), cancelamento com motivo, histórico de status com autor e valores, e impressão. O acordo permite ao supervisor alterar o vencimento de uma parcela, mantendo a ordem entre elas. O pagamento pode mirar uma parcela específica. Novas periodicidades: bimestral, trimestral, quadrimestral, semestral e anual. Corrigido o envio do pagamento quando o acordo vinha selecionado pelo link.
+
+Verificação: `python -m unittest tests.test_proposta tests.test_contatos tests.test_regras_credor tests.test_fila tests.test_painel_operador tests.test_encargos_quebra` em `backend/` passou (33 testes) e `npm run build` em `frontend/` passou. Conferidos pela API local, inclusive permissões, e no navegador como admin: contraproposta, histórico, vencimento alterado e pagamento por parcela. A impressão não foi conferida. Os dados de teste foram restaurados.
+
 ## Contatos e referências do cliente — 16/12/2026
 
 O cliente passou a ter vários telefones, e-mails e endereços (ativo, é contato, WhatsApp, bloqueado) e referências. Os campos antigos de telefone, e-mail e endereço viraram o contato principal, sem migrar o arquivo de dados. Contato não é apagado, só inativado; o Operador bloqueia, mas não desbloqueia. A ocorrência guarda o telefone usado, e número bloqueado ou inativo não aceita ligação ativa. A busca por telefone considera todos os números.
