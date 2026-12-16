@@ -15,10 +15,4 @@ export const qualificationLabels: Record<string, string> = {
 }
 
 export const DO_NOT_CALL = 'não ligar'
-export const tagSuggestions = [DO_NOT_CALL, 'advogado', 'falecido', 'whatsapp preferido', 'judicial']
-
-/** Clientes que a fila não deve oferecer ao operador. */
-export const outOfQueue = (customer: Record<string, unknown>) =>
-  customer.stage === 'suspenso' ||
-  customer.stage === 'finalizado' ||
-  (Array.isArray(customer.tags) && customer.tags.includes(DO_NOT_CALL))
+export const tagSuggestions = [DO_NOT_CALL, 'advogado', 'falecido', 'whatsapp preferido', 'judicial', 'prioridade']

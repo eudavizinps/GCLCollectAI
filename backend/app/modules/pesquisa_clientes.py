@@ -1,6 +1,6 @@
 """Busca de clientes com filtros aplicados somente aos registros visíveis na sessão."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
@@ -9,8 +9,11 @@ from app.core.seguranca import current_user
 from app.core.storage import read
 from app.domain.comum import get_scoped, scoped
 from app.domain.permissoes import operator_portfolio_ids, visible_records
+from app.modules.indicadores_ia import BR_TZ, _local_day, promise_status
 
 router = APIRouter(tags=["customers"])
+PRIORITY_TAG = "prioridade"
+DO_NOT_CALL_TAG = "não ligar"
 
 
 def digits(value: str) -> str:
@@ -20,6 +23,92 @@ def digits(value: str) -> str:
 def customer_stage(customer: dict, contacted: bool) -> str:
     """Estágio gravado vence; sem ele, novo até o primeiro acionamento."""
     return customer.get("stage") or ("andamento" if contacted else "novo")
+
+
+def build_queue(db: dict, user: dict, now: datetime) -> dict:
+    """Fila do usuário e seus agendamentos pendentes. `now` é o horário de Brasília sem fuso.
+
+    Ordem: retornos vencidos ou de hoje, promessas quebradas, marcador prioridade,
+    maior atraso. Quem já foi acionado hoje vai para o fim.
+    """
+    tenant_id = user["tenant_id"]
+    today_iso = now.date().isoformat()
+    now_iso = now.isoformat(timespec="minutes")
+    customers = {c["id"]: c for c in scoped(db, "customers", tenant_id)}
+    if user["role"] == "operator":
+        portfolios = operator_portfolio_ids(db, user)
+        customers = {i: c for i, c in customers.items() if c.get("portfolio_id") in portfolios}
+
+    open_titles: dict[str, list[dict]] = {}
+    for title in visible_records(db, "receivables", user):
+        if Decimal(str(title.get("balance", "0"))) > 0:
+            open_titles.setdefault(title["customer_id"], []).append(title)
+    last: dict[str, dict] = {}
+    last_contact: dict[str, dict] = {}
+    for o in sorted(
+        (o for o in scoped(db, "occurrences", tenant_id) if o.get("at")), key=lambda o: o["at"]
+    ):
+        last[o["customer_id"]] = o
+        if o.get("result") != "sem_contato":
+            last_contact[o["customer_id"]] = o
+    confirmed = [
+        p
+        for p in scoped(db, "payments", tenant_id)
+        if p["status"] == "confirmed" and p.get("confirmed_at")
+    ]
+
+    ranked = []
+    for customer_id, customer in customers.items():
+        titles = open_titles.get(customer_id)
+        tags = customer.get("tags", [])
+        if (
+            not titles
+            or customer.get("stage") in ("suspenso", "finalizado")
+            or DO_NOT_CALL_TAG in tags
+            or (user["role"] == "operator" and customer.get("operator_id") not in (None, "", user["id"]))
+        ):
+            continue
+        latest = last.get(customer_id)
+        contact = last_contact.get(customer_id, {})
+        callback = str((latest or {}).get("callback_at", ""))[:16]
+        called_today = bool(latest) and _local_day(latest["at"]) == today_iso
+        due_dates = [date.fromisoformat(t["due_date"]) for t in titles if t.get("due_date")]
+        delay = max((now.date() - min(due_dates)).days, 0) if due_dates else 0
+        if callback and (callback <= now_iso or (callback[:10] == today_iso and not called_today)):
+            rank, order, reason = 0, callback, "retorno"
+        elif called_today:
+            rank, order, reason = 4, latest["at"], "acionado_hoje"
+        elif contact.get("promise_date") and promise_status(contact, confirmed, today_iso) == "broken":
+            rank, order, reason = 1, contact["promise_date"], "promessa_quebrada"
+        elif PRIORITY_TAG in tags:
+            rank, order, reason = 2, "", "prioridade"
+        else:
+            rank, order, reason = 3, "", ""
+        item = {"id": customer_id, "name": customer.get("name", ""), "titles": len(titles),
+                "delay_days": delay, "reason": reason}
+        ranked.append(((rank, order, -delay, item["name"]), item))
+
+    agenda = [
+        {
+            "id": o["id"],
+            "customer_id": i,
+            "customer": customers[i].get("name", ""),
+            "callback_at": o.get("callback_at", ""),
+            "promise_date": o.get("promise_date", ""),
+            "promise_amount": o.get("promise_amount", ""),
+        }
+        for i, o in last.items()
+        if i in customers
+        and o.get("operator_id") == user["id"]
+        and (o.get("callback_at") or o.get("promise_date"))
+    ]
+    agenda.sort(key=lambda a: a["callback_at"] or a["promise_date"])
+    return {"items": [item for _, item in sorted(ranked, key=lambda r: r[0])], "agenda": agenda}
+
+
+@router.get("/queue")
+def collection_queue(user: dict = Depends(current_user)):
+    return build_queue(read(), user, datetime.now(BR_TZ).replace(tzinfo=None))
 
 
 @router.get("/customers/{customer_id}/record")

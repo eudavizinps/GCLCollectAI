@@ -33,6 +33,8 @@ MAX_TAGS = 10
 MAX_BATCH = 200
 OPERATOR_CUSTOMER_FIELDS = {"phone", "email", "stage", "qualification", "tags"}
 MAX_TAG_LENGTH = 30
+CALL_ORIGINS = ("fila", "pesquisa", "agendamento")
+CALL_DIRECTIONS = ("ativo", "receptivo")
 
 SPECS = {
     "creditors": ("name", "document", "email", "phone", "status"),
@@ -96,6 +98,8 @@ SPECS = {
         "promise_date",
         "promise_amount",
         "callback_at",
+        "origin",
+        "direction",
     ),
     "teams": ("name", "supervisor_id", "portfolio_ids", "status"),
 }
@@ -192,6 +196,10 @@ def _validate(
             raise HTTPException(422, "Duração inválida")
         data["duration_seconds"] = seconds
     if resource == "occurrences":
+        if data.get("origin") and data["origin"] not in CALL_ORIGINS:
+            raise HTTPException(422, "Origem inválida")
+        if data.get("direction") and data["direction"] not in CALL_DIRECTIONS:
+            raise HTTPException(422, "Sentido da ligação inválido")
         _validate_schedule(data)
     if resource == "customers":
         _validate_classification(data)

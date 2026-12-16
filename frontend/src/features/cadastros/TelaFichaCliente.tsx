@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import {
   ArrowLeft, ArrowRightLeft, Bot, CalendarDays, ChevronDown, ClipboardList,
   Clock3, Coins, CreditCard, Download, FileText, Handshake, LayoutGrid,
@@ -9,7 +9,7 @@ import { ErrorState, LoadingState } from '../../components/shared/EstadosPagina'
 import { downloadCsv, get, patch, post, type RecordItem, type User } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
 import { qualificationLabels, stageLabels, tagSuggestions } from './classificacao'
-import { resultLabel } from '../cobrancas/TelaFilaCobranca'
+import { AttendancePanel, formatDuration, resultLabel } from '../cobrancas/PainelAtendimento'
 
 type CustomerRecord = {
   customer: RecordItem
@@ -90,10 +90,14 @@ export function CustomerRecordPage({ id }: { id: string }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const location = useLocation()
+  const origin = new URLSearchParams(location.search).get('origem') || 'pesquisa'
 
   useEffect(() => {
     setTab('overview')
-    setMessage('')
+    // só zera ao trocar de cliente: recarregar a ficha não pode derrubar o cronômetro
+    setRecord(null)
+    setMessage(location.state?.message || '')
     setEditingContact(false)
     setShowTransfer(false)
   }, [id])
@@ -101,7 +105,6 @@ export function CustomerRecordPage({ id }: { id: string }) {
   useEffect(() => {
     let active = true
     setLoading(true)
-    setRecord(null)
     setError('')
     get<CustomerRecord>(`/customers/${id}/record`)
       .then((data) => {
@@ -241,6 +244,9 @@ export function CustomerRecordPage({ id }: { id: string }) {
       </button>)}
     </nav>
 
+    {manage && <AttendancePanel key={customer.id} customerId={customer.id} customerName={String(customer.name)}
+      origin={origin} onSaved={(saved) => { setMessage(saved); setRefresh((value) => value + 1) }} />}
+
     {tab !== 'documents' && <div className={`customer-record-grid ${tab === 'overview' ? '' : 'single'}`}>
       <div className="customer-record-column">
         {show('registration') && <>
@@ -337,7 +343,10 @@ export function CustomerRecordPage({ id }: { id: string }) {
           {occurrences.length ? <div className="customer-record-timeline">
             {(tab === 'overview' ? occurrences.slice(0, 4) : occurrences).map((item) => <div key={item.id}>
               <strong>{dateTime(item.at || item.created_at)} <span>{resultLabel(item.type)}</span></strong>
-              <p>{text(item.description)}</p>{Boolean(item.result) && <small>Resultado: {resultLabel(item.result)}</small>}
+              <p>{text(item.description)}</p>{Boolean(item.result) && <small>Resultado: {resultLabel(item.result)}
+                {item.duration_seconds != null && ` · ${formatDuration(Number(item.duration_seconds))}`}
+                {Boolean(item.promise_date) && ` · promessa de ${money(item.promise_amount)} em ${date(item.promise_date)}`}
+                {Boolean(item.callback_at) && ` · retorno ${dateTime(item.callback_at)}`}</small>}
             </div>)}
           </div> : <p className="customer-record-empty">Nenhuma ocorrência registrada.</p>}
           {manage && <Link className="customer-record-new" to={`/app/cobrancas/ocorrencias/novo?customer_id=${id}`}><Plus size={18} /> Nova Ocorrência</Link>}

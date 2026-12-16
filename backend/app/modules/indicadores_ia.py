@@ -157,6 +157,17 @@ def _local_day(iso: str) -> str:
     return datetime.fromisoformat(iso).astimezone(BR_TZ).date().isoformat()
 
 
+def promise_status(o: dict, confirmed: list[dict], today_iso: str) -> str:
+    """Cumprida: pagamento confirmado do cliente entre a promessa e a data prometida."""
+    kept = any(
+        p["customer_id"] == o["customer_id"]
+        and o["at"] <= p["confirmed_at"]
+        and _local_day(p["confirmed_at"]) <= o["promise_date"]
+        for p in confirmed
+    )
+    return "kept" if kept else "broken" if o["promise_date"] < today_iso else "pending"
+
+
 def operator_overview(db: dict, user: dict, today: date | None = None) -> dict:
     """Produtividade do próprio usuário: acionamentos, promessas e acordos."""
     tenant_id = user["tenant_id"]
@@ -190,14 +201,7 @@ def operator_overview(db: dict, user: dict, today: date | None = None) -> dict:
             continue
         if _local_day(o["at"]) == today_iso:
             promised_today += money(o["promise_amount"])
-        kept = any(
-            p["customer_id"] == o["customer_id"]
-            and o["at"] <= p["confirmed_at"]
-            and _local_day(p["confirmed_at"]) <= o["promise_date"]
-            for p in confirmed
-        )
-        status = "kept" if kept else "broken" if o["promise_date"] < today_iso else "pending"
-        promises[status] += 1
+        promises[promise_status(o, confirmed, today_iso)] += 1
 
     my_negotiations = {
         n["id"]

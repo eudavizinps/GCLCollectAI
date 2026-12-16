@@ -5,7 +5,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { PageHeader } from '../../components/shared/CabecalhoPagina'
 import { EmptyState, ErrorState, LoadingState } from '../../components/shared/EstadosPagina'
 import { get } from '../../servicos/api'
-import { formatDuration, resultLabel } from '../cobrancas/TelaFilaCobranca'
+import { formatDuration, resultLabel } from '../cobrancas/PainelAtendimento'
 
 type OperatorOverview = {
   calls_today: number
