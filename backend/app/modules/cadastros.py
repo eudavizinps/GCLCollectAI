@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.core.seguranca import current_user, require
 from app.core.storage import change, read
-from app.domain.comum import audit, get_scoped, new_id, now, scoped
+from app.domain.comum import audit, get_scoped, new_id, notify, now, scoped
 from app.domain.permissoes import (
     ACTIVE_ROLES,
     operator_portfolio_ids,
@@ -35,9 +35,39 @@ OPERATOR_CUSTOMER_FIELDS = {"phone", "email", "stage", "qualification", "tags"}
 MAX_TAG_LENGTH = 30
 CALL_ORIGINS = ("fila", "pesquisa", "agendamento")
 CALL_DIRECTIONS = ("ativo", "receptivo")
+# campo do credor: (mínimo, máximo); vazio usa o padrão do sistema
+CREDITOR_LIMITS = {
+    "fine_pct": (0, 100),
+    "interest_pct": (0, 100),
+    "fees_pct": (0, 100),
+    "max_discount_principal": (0, 100),
+    "max_discount_fine": (0, 100),
+    "max_discount_interest": (0, 100),
+    "max_discount_fees": (0, 100),
+    "min_down_pct": (0, 100),
+    "max_installments": (1, 60),
+    "min_installment": (0, 1_000_000),
+}
 
 SPECS = {
-    "creditors": ("name", "document", "email", "phone", "status"),
+    "creditors": (
+        "name",
+        "document",
+        "email",
+        "phone",
+        "status",
+        "fine_pct",
+        "interest_pct",
+        "fees_pct",
+        "max_discount_principal",
+        "max_discount_fine",
+        "max_discount_interest",
+        "max_discount_fees",
+        "min_down_pct",
+        "max_installments",
+        "min_installment",
+        "payment_instructions",
+    ),
     "portfolios": (
         "name",
         "code",
@@ -100,6 +130,7 @@ SPECS = {
         "callback_at",
         "origin",
         "direction",
+        "receivable_ids",
     ),
     "teams": ("name", "supervisor_id", "portfolio_ids", "status"),
 }
@@ -196,6 +227,14 @@ def _validate(
             raise HTTPException(422, "Duração inválida")
         data["duration_seconds"] = seconds
     if resource == "occurrences":
+        if "receivable_ids" in data:
+            ids = data["receivable_ids"]
+            if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+                raise HTTPException(422, "Títulos inválidos")
+            for title_id in ids:
+                title = get_scoped(db, "receivables", title_id, tenant_id)
+                if title.get("customer_id") != data.get("customer_id"):
+                    raise HTTPException(422, "Título de outro cliente")
         if data.get("origin") and data["origin"] not in CALL_ORIGINS:
             raise HTTPException(422, "Origem inválida")
         if data.get("direction") and data["direction"] not in CALL_DIRECTIONS:
@@ -203,7 +242,26 @@ def _validate(
         _validate_schedule(data)
     if resource == "customers":
         _validate_classification(data)
+    if resource == "creditors":
+        _validate_creditor_rules(data)
     return data
+
+
+def _validate_creditor_rules(data: dict) -> None:
+    for key, (low, high) in CREDITOR_LIMITS.items():
+        if data.get(key) in (None, ""):
+            continue
+        try:
+            value = Decimal(str(data[key]))
+        except InvalidOperation:
+            raise HTTPException(422, f"Valor inválido: {key}")
+        if not value.is_finite() or not low <= value <= high:
+            raise HTTPException(422, f"{key} deve ficar entre {low} e {high}")
+        if key == "max_installments" and value != int(value):
+            raise HTTPException(422, "Máximo de parcelas deve ser inteiro")
+        data[key] = str(value)
+    if len(str(data.get("payment_instructions", ""))) > 500:
+        raise HTTPException(422, "Instruções de pagamento com mais de 500 caracteres")
 
 
 def _validate_classification(data: dict) -> None:
@@ -368,6 +426,15 @@ def create(
         if resource == "occurrences":
             item["operator_id"] = user["id"]
             item["at"] = fields.get("at") or now()
+            if item["type"] == "alega_pagamento":
+                item["claim_status"] = "a_confirmar"
+                customer = get_scoped(db, "customers", item["customer_id"], user["tenant_id"])
+                notify(
+                    db,
+                    user["tenant_id"],
+                    f"Cliente alega pagamento: {customer.get('name', '')}",
+                    f"/app/clientes/{customer['id']}",
+                )
         db["records"].setdefault(resource, []).append(item)
         audit(db, user, "create", resource, item["id"])
         return item
@@ -491,6 +558,39 @@ def batch_customers(payload: BatchInput, user: dict = Depends(require("admin", "
             customer["updated_at"] = now()
             audit(db, user, f"batch_{payload.action}", "customers", customer["id"], payload.value)
         return {"updated": len(customers)}
+
+    return change(operation)
+
+
+class ClaimInput(BaseModel):
+    status: Literal["confirmado", "cancelado"]
+
+
+@router.post("/occurrences/{item_id}/claim")
+def decide_claim(
+    item_id: str,
+    payload: ClaimInput,
+    user: dict = Depends(require("admin", "supervisor")),
+):
+    """Só registra a conferência; o saldo continua mudando apenas por pagamento."""
+    def operation(db):
+        item = get_scoped(db, "occurrences", item_id, user["tenant_id"])
+        if item.get("claim_status") != "a_confirmar":
+            raise HTTPException(409, "Não há alegação de pagamento a confirmar")
+        item["claim_status"] = payload.status
+        audit(db, user, "claim", "occurrences", item_id, payload.status)
+        return item
+
+    return change(operation)
+
+
+@router.post("/occurrences/{item_id}/pin")
+def toggle_pin(item_id: str, user: dict = Depends(require("admin", "supervisor", "operator"))):
+    def operation(db):
+        item = require_record_access(db, "occurrences", item_id, user)
+        item["pinned"] = not item.get("pinned", False)
+        audit(db, user, "pin", "occurrences", item_id)
+        return item
 
     return change(operation)
 

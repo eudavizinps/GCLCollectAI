@@ -1,5 +1,13 @@
 # Estado do build — 01/11/2026
 
+## Regras por credor, promessas e linha do tempo — 16/12/2026
+
+O credor passou a ter multa, juros, honorários, desconto máximo por componente, entrada mínima, máximo de parcelas, parcela mínima e instruções de pagamento; campo em branco mantém o padrão anterior. A simulação aceita data de cálculo (de hoje até o primeiro vencimento) e desconto por componente, e mostra o cálculo por título. O agente de negociação respeita os mesmos limites.
+
+Promessas e alegações de pagamento podem indicar os títulos; a promessa aparece como em aberto, paga ou quebrada. A alegação nasce "a confirmar", notifica e só admin ou supervisor confirma ou cancela, sem alterar saldo. A ficha ganhou uma linha do tempo única (acionamentos, promessas, alegações, acordos e pagamentos) com busca, filtro e eventos fixados.
+
+Verificação: `python -m unittest tests.test_regras_credor tests.test_fila tests.test_painel_operador tests.test_encargos_quebra` em `backend/` passou (20 testes) e `npm run build` em `frontend/` passou. Conferidos pela API local e no navegador como admin: regra do credor, limites, simulação, promessa, alegação e sua confirmação, fixar e instruções na ficha. Como operador, só pela API. Os dados de teste foram restaurados.
+
 ## Atendimento na ficha e fila montada pela API — 16/12/2026
 
 O acionamento passou a ser feito na própria ficha do cliente. A rota `GET /api/v1/queue` monta a fila no servidor, sem o limite anterior de 100 registros, com a ordem: retornos vencidos ou de hoje, promessas quebradas, marcador "prioridade" e maior atraso; quem já foi acionado hoje vai para o fim, salvo quando chega o horário de um retorno. Clientes suspensos, finalizados, com "não ligar" ou sem saldo ficam fora. A ocorrência ganhou `origin` (fila, pesquisa, agendamento) e `direction` (ativo, receptivo). Vindo da fila, o cronômetro começa ao abrir a ficha e o botão finaliza e abre o próximo cliente.

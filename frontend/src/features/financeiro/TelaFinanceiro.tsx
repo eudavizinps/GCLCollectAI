@@ -13,6 +13,16 @@ type Simulation = {
   fees: string
   updated: string
   discount: string
+  titles: {
+    receivable_id: string
+    number: string
+    balance: string
+    days_late: number
+    fine: string
+    interest: string
+    fees: string
+    updated: string
+  }[]
   total: string
   down_payment: string
   requires_approval: boolean
@@ -77,6 +87,8 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
   const [selected, setSelected] = useState<string[]>([])
   const [discount, setDiscount] = useState('0')
   const [down, setDown] = useState('0')
+  const [itemDiscounts, setItemDiscounts] = useState<Record<string, string>>({})
+  const [calcDate, setCalcDate] = useState('')
   const [installments, setInstallments] = useState('3')
   const [frequency, setFrequency] = useState('mensal')
   const [defaultReason, setDefaultReason] = useState('')
@@ -137,6 +149,10 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
     first_due: due,
     frequency,
     default_reason: defaultReason,
+    component_discounts: Object.fromEntries(
+      Object.entries(itemDiscounts).filter(([, value]) => Number(value) > 0),
+    ),
+    ...(calcDate && { calc_date: calcDate }),
   }
   const simulate = async () => {
     setBusy(true)
@@ -253,7 +269,6 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                 <input
                   type="number"
                   min="1"
-                  max="12"
                   value={installments}
                   onChange={(e) => {
                     setInstallments(e.target.value)
@@ -286,6 +301,38 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                   <option value="semanal">Semanal</option>
                 </select>
               </label>
+              <label>
+                Data do cálculo (vazio = hoje)
+                <input
+                  type="date"
+                  value={calcDate}
+                  onChange={(e) => {
+                    setCalcDate(e.target.value)
+                    setSimulation(null)
+                  }}
+                />
+              </label>
+              {Object.entries({
+                principal: 'principal',
+                fine: 'multa',
+                interest: 'juros',
+                fees: 'honorários',
+              }).map(([key, label]) => (
+                <label key={key}>
+                  Desconto em {label} (%)
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={itemDiscounts[key] || ''}
+                    onChange={(e) => {
+                      setItemDiscounts({ ...itemDiscounts, [key]: e.target.value })
+                      setSimulation(null)
+                    }}
+                  />
+                </label>
+              ))}
               <label>
                 Motivo da inadimplência
                 <select value={defaultReason} onChange={(e) => setDefaultReason(e.target.value)}>
@@ -331,6 +378,8 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                   setSimulation(null)
                   setDiscount('0')
                   setDown('0')
+                  setItemDiscounts({})
+                  setCalcDate('')
                 }}
               >
                 Limpar
@@ -379,6 +428,16 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                     <strong>{brl(simulation.total)}</strong>
                   </div>
                 </div>
+                <h3>Cálculo por título</h3>
+                {simulation.titles.map((row) => (
+                  <div className="schedule-row" key={row.receivable_id}>
+                    <span>
+                      {row.number} · {row.days_late} dias · saldo {brl(row.balance)} · multa{' '}
+                      {brl(row.fine)} · juros {brl(row.interest)} · honorários {brl(row.fees)}
+                    </span>
+                    <strong>{brl(row.updated)}</strong>
+                  </div>
+                ))}
                 <p>{simulation.policy}</p>
                 {simulation.requires_approval && (
                   <div className="warning-banner">

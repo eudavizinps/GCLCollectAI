@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Handshake, PhoneCall, Play } from 'lucide-react'
 import { ErrorState } from '../../components/shared/EstadosPagina'
-import { get, post } from '../../servicos/api'
+import { get, post, type RecordItem } from '../../servicos/api'
 
 const RESULTS = [
   { code: 'contato_cliente', label: 'Falou com o cliente', contact: true },
@@ -10,6 +10,7 @@ const RESULTS = [
   { code: 'retorno', label: 'Pediu retorno', contact: true },
   { code: 'recado', label: 'Recado com terceiro', contact: true },
   { code: 'contestacao', label: 'Contestou a dívida', contact: true },
+  { code: 'alega_pagamento', label: 'Alega que já pagou', contact: true },
   { code: 'nao_atendeu', label: 'Não atende', contact: false },
   { code: 'ocupado', label: 'Ocupado', contact: false },
   { code: 'caixa_postal', label: 'Caixa postal', contact: false },
@@ -45,10 +46,11 @@ type Props = {
   customerName: string
   /** fila, agendamento ou pesquisa */
   origin: string
+  titles: RecordItem[]
   onSaved: (message: string) => void
 }
 
-export function AttendancePanel({ customerId, customerName, origin, onSaved }: Props) {
+export function AttendancePanel({ customerId, customerName, origin, titles, onSaved }: Props) {
   const navigate = useNavigate()
   const fromQueue = origin === 'fila'
   // Vindo da fila o atendimento já começa contando.
@@ -60,6 +62,7 @@ export function AttendancePanel({ customerId, customerName, origin, onSaved }: P
   const [promiseDate, setPromiseDate] = useState('')
   const [promiseAmount, setPromiseAmount] = useState('')
   const [callbackAt, setCallbackAt] = useState('')
+  const [titleIds, setTitleIds] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const today = new Date().toLocaleDateString('sv-SE')
@@ -79,6 +82,7 @@ export function AttendancePanel({ customerId, customerName, origin, onSaved }: P
     setPromiseDate('')
     setPromiseAmount('')
     setCallbackAt('')
+    setTitleIds([])
     setError('')
   }
 
@@ -126,6 +130,8 @@ export function AttendancePanel({ customerId, customerName, origin, onSaved }: P
             promise_amount: promiseAmount,
           }),
           ...(result.code === 'retorno' && { callback_at: callbackAt }),
+          ...((result.code === 'promessa' || result.code === 'alega_pagamento') &&
+            titleIds.length > 0 && { receivable_ids: titleIds }),
         },
       })
       const message = `Acionamento de ${customerName} registrado (${formatDuration(seconds)}).`
@@ -139,6 +145,7 @@ export function AttendancePanel({ customerId, customerName, origin, onSaved }: P
     }
   }
 
+  const picksTitles = type === 'promessa' || type === 'alega_pagamento'
   const elapsed = startedAt ? Math.max(0, Math.floor((clock - startedAt) / 1000)) : 0
 
   return (
@@ -207,6 +214,36 @@ export function AttendancePanel({ customerId, customerName, origin, onSaved }: P
                   onChange={(e) => setCallbackAt(e.target.value)}
                 />
               </label>
+            )}
+            {picksTitles && titles.length > 0 && (
+              <fieldset className="wide selection-list">
+                <legend>Títulos (opcional)</legend>
+                {titles.map((title) => (
+                  <label key={title.id}>
+                    <input
+                      type="checkbox"
+                      checked={titleIds.includes(title.id)}
+                      onChange={(e) =>
+                        setTitleIds(
+                          e.target.checked
+                            ? [...titleIds, title.id]
+                            : titleIds.filter((id) => id !== title.id),
+                        )
+                      }
+                    />
+                    <span>
+                      {String(title.number)} · venc.{' '}
+                      {new Date(`${title.due_date}T00:00`).toLocaleDateString('pt-BR')}
+                    </span>
+                    <strong>
+                      {Number(title.balance).toLocaleString('pt-BR', {
+                        style: 'currency',
+                        currency: 'BRL',
+                      })}
+                    </strong>
+                  </label>
+                ))}
+              </fieldset>
             )}
             <label className="wide">
               Descrição (opcional)

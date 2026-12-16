@@ -9,12 +9,13 @@ import { ErrorState, LoadingState } from '../../components/shared/EstadosPagina'
 import { downloadCsv, get, patch, post, type RecordItem, type User } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
 import { qualificationLabels, stageLabels, tagSuggestions } from './classificacao'
-import { AttendancePanel, formatDuration, resultLabel } from '../cobrancas/PainelAtendimento'
+import { AttendancePanel } from '../cobrancas/PainelAtendimento'
+import { Timeline } from './LinhaDoTempo'
 
 type CustomerRecord = {
   customer: RecordItem
   portfolio: { id: string; name: string } | null
-  creditor: { id: string; name: string } | null
+  creditor: { id: string; name: string; payment_instructions: string } | null
   can_manage: boolean
   contracts: RecordItem[]
   receivables: RecordItem[]
@@ -52,7 +53,6 @@ const date = (value: unknown) => {
   const parsed = new Date(String(value).slice(0, 10) + 'T12:00:00')
   return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleDateString('pt-BR')
 }
-const dateTime = (value: unknown) => value ? new Date(String(value)).toLocaleString('pt-BR') : '—'
 const document = (value: unknown) => {
   const digits = String(value || '').replace(/\D/g, '')
   if (digits.length === 11) return digits.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
@@ -237,6 +237,14 @@ export function CustomerRecordPage({ id }: { id: string }) {
       </section>
     </div>
 
+    {record.creditor?.payment_instructions && <div className="warning-banner">
+      <strong>Instruções de pagamento:</strong> {record.creditor.payment_instructions}{' '}
+      <button className="secondary-button" onClick={() => void navigator.clipboard
+        .writeText(record.creditor!.payment_instructions)
+        .then(() => setMessage('Instruções copiadas.'))
+        .catch(() => setError('Não foi possível copiar.'))}>Copiar</button>
+    </div>}
+
     <nav className="customer-record-tabs" aria-label="Seções da ficha">
       {tabs.map((item) => <button key={item.key} className={tab === item.key ? 'active' : ''}
         aria-current={tab === item.key ? 'page' : undefined} onClick={() => setTab(item.key)}>
@@ -245,7 +253,7 @@ export function CustomerRecordPage({ id }: { id: string }) {
     </nav>
 
     {manage && <AttendancePanel key={customer.id} customerId={customer.id} customerName={String(customer.name)}
-      origin={origin} onSaved={(saved) => { setMessage(saved); setRefresh((value) => value + 1) }} />}
+      origin={origin} titles={receivables.filter((title) => Number(title.balance) > 0)} onSaved={(saved) => { setMessage(saved); setRefresh((value) => value + 1) }} />}
 
     {tab !== 'documents' && <div className={`customer-record-grid ${tab === 'overview' ? '' : 'single'}`}>
       <div className="customer-record-column">
@@ -338,17 +346,10 @@ export function CustomerRecordPage({ id }: { id: string }) {
             <Link to={`/app/ia/comunicacao?customer_id=${id}`}>Gerar abordagem</Link>
           </div> : <p className="customer-record-note">A execução dos agentes fica disponível para a equipe responsável pela carteira.</p>}
         </Panel>}
-        {show('occurrences') && <Panel title="Histórico de Ocorrências" icon={ClipboardList}
+        {show('occurrences') && <Panel title="Linha do tempo" icon={ClipboardList}
           action={occurrences.length > 0 && <button onClick={() => downloadCsv('ocorrencias-cliente.csv', occurrences)}><Download size={15} /> Exportar</button>}>
-          {occurrences.length ? <div className="customer-record-timeline">
-            {(tab === 'overview' ? occurrences.slice(0, 4) : occurrences).map((item) => <div key={item.id}>
-              <strong>{dateTime(item.at || item.created_at)} <span>{resultLabel(item.type)}</span></strong>
-              <p>{text(item.description)}</p>{Boolean(item.result) && <small>Resultado: {resultLabel(item.result)}
-                {item.duration_seconds != null && ` · ${formatDuration(Number(item.duration_seconds))}`}
-                {Boolean(item.promise_date) && ` · promessa de ${money(item.promise_amount)} em ${date(item.promise_date)}`}
-                {Boolean(item.callback_at) && ` · retorno ${dateTime(item.callback_at)}`}</small>}
-            </div>)}
-          </div> : <p className="customer-record-empty">Nenhuma ocorrência registrada.</p>}
+          <Timeline occurrences={occurrences} agreements={agreements} payments={payments} canManage={manage}
+            limit={tab === 'overview' ? 4 : undefined} onChange={() => setRefresh((value) => value + 1)} />
           {manage && <Link className="customer-record-new" to={`/app/cobrancas/ocorrencias/novo?customer_id=${id}`}><Plus size={18} /> Nova Ocorrência</Link>}
         </Panel>}
       </div>
