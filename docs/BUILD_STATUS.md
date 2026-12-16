@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Contatos e referências do cliente — 16/12/2026
+
+O cliente passou a ter vários telefones, e-mails e endereços (ativo, é contato, WhatsApp, bloqueado) e referências. Os campos antigos de telefone, e-mail e endereço viraram o contato principal, sem migrar o arquivo de dados. Contato não é apagado, só inativado; o Operador bloqueia, mas não desbloqueia. A ocorrência guarda o telefone usado, e número bloqueado ou inativo não aceita ligação ativa. A busca por telefone considera todos os números.
+
+Verificação: `python -m unittest tests.test_contatos tests.test_regras_credor tests.test_fila tests.test_painel_operador tests.test_encargos_quebra` em `backend/` passou (28 testes) e `npm run build` em `frontend/` passou. Conferidos pela API local e, como Operador, no navegador: contato novo, bloqueio, referência e telefone no atendimento. Os dados de teste foram restaurados.
+
 ## Regras por credor, promessas e linha do tempo — 16/12/2026
 
 O credor passou a ter multa, juros, honorários, desconto máximo por componente, entrada mínima, máximo de parcelas, parcela mínima e instruções de pagamento; campo em branco mantém o padrão anterior. A simulação aceita data de cálculo (de hoje até o primeiro vencimento) e desconto por componente, e mostra o cálculo por título. O agente de negociação respeita os mesmos limites.

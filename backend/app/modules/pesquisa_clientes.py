@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from app.core.seguranca import current_user
 from app.core.storage import read
 from app.domain.comum import get_scoped, scoped
+from app.domain.contacts import contacts_of
 from app.domain.permissoes import operator_portfolio_ids, visible_records
 from app.modules.indicadores_ia import BR_TZ, _local_day, promise_status
 
@@ -156,7 +157,7 @@ def customer_record(customer_id: str, user: dict = Depends(current_user)):
     for resource in ("contracts", "receivables", "agreements", "payments", "occurrences"):
         related[resource].sort(key=lambda item: item.get("at", item.get("created_at", "")), reverse=True)
     return {
-        "customer": customer,
+        "customer": {**customer, "contacts": contacts_of(customer)},
         "portfolio": {"id": portfolio["id"], "name": portfolio.get("name", "")} if portfolio else None,
         "creditor": {
             "id": creditor["id"],
@@ -237,13 +238,15 @@ def search_customers(
             "due_today" if due_date == today else "collection"
         )
 
+        phones = [c["value"] for c in contacts_of(customer) if c["kind"] == "phone"]
         searchable = " ".join((
             str(customer.get("name", "")), str(customer.get("document", "")),
-            str(customer.get("phone", "")),
+            *phones,
             " ".join(str(item.get("number", "")) for item in customer_contracts),
         ))
         numeric_match = len(digits(q)) >= 6 and any(
-            digits(q) in digits(str(customer.get(key, ""))) for key in ("document", "phone")
+            digits(q) in digits(value)
+            for value in (str(customer.get("document", "")), *phones)
         )
         if q and q.casefold() not in searchable.casefold() and not numeric_match:
             continue
@@ -253,7 +256,7 @@ def search_customers(
             continue
         if contract and not any(contract.casefold() in str(item.get("number", "")).casefold() for item in customer_contracts):
             continue
-        if phone and digits(phone) not in digits(str(customer.get("phone", ""))):
+        if phone and not any(digits(phone) in digits(value) for value in phones):
             continue
         if creditor_id and creditor.get("id") != creditor_id:
             continue

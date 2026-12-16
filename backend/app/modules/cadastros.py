@@ -10,6 +10,14 @@ from pydantic import BaseModel, Field
 from app.core.seguranca import current_user, require
 from app.core.storage import change, read
 from app.domain.comum import audit, get_scoped, new_id, notify, now, scoped
+from app.domain.contacts import (
+    apply_primary,
+    check_call_phone,
+    contacts_of,
+    normalize_contacts,
+    normalize_references,
+    sync_legacy,
+)
 from app.domain.permissoes import (
     ACTIVE_ROLES,
     operator_portfolio_ids,
@@ -31,7 +39,9 @@ QUALIFICATIONS = (
 )
 MAX_TAGS = 10
 MAX_BATCH = 200
-OPERATOR_CUSTOMER_FIELDS = {"phone", "email", "stage", "qualification", "tags"}
+OPERATOR_CUSTOMER_FIELDS = {
+    "phone", "email", "contacts", "references", "stage", "qualification", "tags",
+}
 MAX_TAG_LENGTH = 30
 CALL_ORIGINS = ("fila", "pesquisa", "agendamento")
 CALL_DIRECTIONS = ("ativo", "receptivo")
@@ -93,6 +103,8 @@ SPECS = {
         "stage",
         "qualification",
         "tags",
+        "contacts",
+        "references",
     ),
     "contracts": (
         "number",
@@ -131,6 +143,7 @@ SPECS = {
         "origin",
         "direction",
         "receivable_ids",
+        "contact_phone",
     ),
     "teams": ("name", "supervisor_id", "portfolio_ids", "status"),
 }
@@ -239,6 +252,9 @@ def _validate(
             raise HTTPException(422, "Origem inválida")
         if data.get("direction") and data["direction"] not in CALL_DIRECTIONS:
             raise HTTPException(422, "Sentido da ligação inválido")
+        if data.get("contact_phone"):
+            customer = get_scoped(db, "customers", str(data.get("customer_id")), tenant_id)
+            check_call_phone(customer, data["contact_phone"], data.get("direction"))
         _validate_schedule(data)
     if resource == "customers":
         _validate_classification(data)
@@ -406,6 +422,12 @@ def create(
             "created_at": now(),
             "updated_at": now(),
         }
+        if resource == "customers":
+            if "contacts" in item:
+                item["contacts"] = normalize_contacts(item["contacts"], [])
+                apply_primary(item)
+            if "references" in item:
+                item["references"] = normalize_references(item["references"], [])
         if resource == "receivables":
             item["balance"] = str(
                 sum(
@@ -464,7 +486,22 @@ def update(
         fields = _validate(
             db, resource, payload.data.copy(), user["tenant_id"], partial=True
         )
+        if resource == "customers":
+            # a lista chega inteira: a última gravação vence
+            if "contacts" in fields:
+                fields["contacts"] = normalize_contacts(
+                    fields["contacts"], contacts_of(item), user["role"] == "operator"
+                )
+            if "references" in fields:
+                fields["references"] = normalize_references(
+                    fields["references"], item.get("references", [])
+                )
         item.update(fields)
+        if resource == "customers" and "contacts" in item:
+            if "contacts" in fields:
+                apply_primary(item)
+            else:
+                sync_legacy(item, fields)
         item["updated_at"] = now()
         audit(db, user, "update", resource, item_id)
         return item

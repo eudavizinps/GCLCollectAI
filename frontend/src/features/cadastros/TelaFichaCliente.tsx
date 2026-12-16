@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import {
   ArrowLeft, ArrowRightLeft, Bot, CalendarDays, ChevronDown, ClipboardList,
   Clock3, Coins, CreditCard, Download, FileText, Handshake, LayoutGrid,
-  Mail, MapPin, MessageCircle, Paperclip, Pencil, Phone, Plus, Tags, UserRound, X,
+  Mail, MessageCircle, Paperclip, Pencil, Phone, Plus, Tags, UserRound, X,
 } from 'lucide-react'
 import { ErrorState, LoadingState } from '../../components/shared/EstadosPagina'
 import { downloadCsv, get, patch, post, type RecordItem, type User } from '../../servicos/api'
@@ -11,6 +11,7 @@ import { useAuth } from '../../app/ContextoAutenticacao'
 import { qualificationLabels, stageLabels, tagSuggestions } from './classificacao'
 import { AttendancePanel } from '../cobrancas/PainelAtendimento'
 import { Timeline } from './LinhaDoTempo'
+import { ContactList, ReferenceList, usablePhones, type Contact, type Reference } from './PainelContatos'
 
 type CustomerRecord = {
   customer: RecordItem
@@ -75,10 +76,7 @@ export function CustomerRecordPage({ id }: { id: string }) {
   const [record, setRecord] = useState<CustomerRecord | null>(null)
   const [operators, setOperators] = useState<User[]>([])
   const [tab, setTab] = useState<Tab>('overview')
-  const [editingContact, setEditingContact] = useState(false)
   const [showTransfer, setShowTransfer] = useState(false)
-  const [phone, setPhone] = useState('')
-  const [email, setEmail] = useState('')
   const [editingClass, setEditingClass] = useState(false)
   const [stage, setStage] = useState('')
   const [qualification, setQualification] = useState('')
@@ -98,7 +96,6 @@ export function CustomerRecordPage({ id }: { id: string }) {
     // só zera ao trocar de cliente: recarregar a ficha não pode derrubar o cronômetro
     setRecord(null)
     setMessage(location.state?.message || '')
-    setEditingContact(false)
     setShowTransfer(false)
   }, [id])
 
@@ -110,8 +107,6 @@ export function CustomerRecordPage({ id }: { id: string }) {
       .then((data) => {
         if (!active) return
         setRecord(data)
-        setPhone(String(data.customer.phone || ''))
-        setEmail(String(data.customer.email || ''))
         setOperatorId(String(data.customer.operator_id || ''))
       })
       .catch((reason) => { if (active) setError((reason as Error).message) })
@@ -125,19 +120,6 @@ export function CustomerRecordPage({ id }: { id: string }) {
       .then(setOperators)
       .catch(() => setOperators([]))
   }, [id, record?.can_manage])
-
-  const saveContact = async (event: FormEvent) => {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      await patch(`/customers/${id}`, { data: { phone, email } })
-      setMessage('Contato atualizado.')
-      setEditingContact(false)
-      setRefresh((value) => value + 1)
-    } catch (reason) { setError((reason as Error).message) }
-    finally { setBusy(false) }
-  }
 
   const startClassification = () => {
     setStage(String(record?.customer.stage || ''))
@@ -186,10 +168,11 @@ export function CustomerRecordPage({ id }: { id: string }) {
   const { customer, summary, contracts, receivables, agreements, payments, occurrences } = record
   const firstContract = contracts[0]
   const initials = String(customer.name || 'C').split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
-  const phoneDigits = String(customer.phone || '').replace(/\D/g, '')
-  const phoneLink = phoneDigits ? `tel:${phoneDigits}` : undefined
+  const contacts = (customer.contacts || []) as Contact[]
+  const phones = usablePhones(contacts)
+  const whatsappNumber = phones.find((item) => item.whatsapp)?.value || String(customer.phone || '')
+  const phoneDigits = whatsappNumber.replace(/\D/g, '')
   const whatsappLink = phoneDigits ? `https://wa.me/55${phoneDigits.replace(/^55/, '')}` : undefined
-  const address = [customer.address, customer.city, customer.state, customer.zip_code].filter(Boolean).join(', ')
   const status = statusLabel[summary.status] || summary.status
   const manage = record.can_manage
   const show = (section: Tab) => tab === 'overview' || tab === section
@@ -253,7 +236,7 @@ export function CustomerRecordPage({ id }: { id: string }) {
     </nav>
 
     {manage && <AttendancePanel key={customer.id} customerId={customer.id} customerName={String(customer.name)}
-      origin={origin} titles={receivables.filter((title) => Number(title.balance) > 0)} onSaved={(saved) => { setMessage(saved); setRefresh((value) => value + 1) }} />}
+      origin={origin} phones={phones.map((item) => item.value)} titles={receivables.filter((title) => Number(title.balance) > 0)} onSaved={(saved) => { setMessage(saved); setRefresh((value) => value + 1) }} />}
 
     {tab !== 'documents' && <div className={`customer-record-grid ${tab === 'overview' ? '' : 'single'}`}>
       <div className="customer-record-column">
@@ -269,15 +252,13 @@ export function CustomerRecordPage({ id }: { id: string }) {
             </div>
             {Boolean(customer.notes) && <p className="customer-record-note">{text(customer.notes)}</p>}
           </Panel>
-          <Panel title="Contatos" icon={Phone} action={manage && <button onClick={() => setEditingContact(!editingContact)}><Pencil size={15} /> {editingContact ? 'Cancelar' : 'Editar'}</button>}>
-            {editingContact ? <form className="customer-record-contact-form" onSubmit={saveContact}>
-              <label>Telefone<input value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
-              <label>E-mail<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-              <button className="primary-button" disabled={busy}>Salvar contato</button>
-            </form> : <div className="customer-record-contact-list">
-              <div><Phone size={17} /><span>{text(customer.phone)}</span>{manage && phoneLink && <a href={phoneLink}>Ligar</a>}</div>
-              <div><Mail size={17} /><span>{text(customer.email)}</span>{manage && Boolean(customer.email) && <a href={`mailto:${customer.email}`}>Enviar</a>}</div>
-            </div>}
+          <Panel title="Contatos" icon={Phone}>
+            <ContactList key={id} customerId={id} contacts={contacts} canManage={manage} canUnblock={user?.role !== 'operator'}
+              onSaved={() => setRefresh((value) => value + 1)} />
+          </Panel>
+          <Panel title="Referências" icon={UserRound}>
+            <ReferenceList key={id} customerId={id} references={(customer.references || []) as Reference[]} canManage={manage}
+              onSaved={() => setRefresh((value) => value + 1)} />
           </Panel>
           <Panel title="Classificação" icon={Tags} action={manage && <button onClick={() => editingClass ? setEditingClass(false) : startClassification()}><Pencil size={15} /> {editingClass ? 'Cancelar' : 'Editar'}</button>}>
             {editingClass ? <form className="customer-record-contact-form" onSubmit={saveClassification}>
@@ -302,10 +283,6 @@ export function CustomerRecordPage({ id }: { id: string }) {
               <div><span>Qualificação</span><strong>{qualificationLabels[String(customer.qualification)] || '—'}</strong></div>
               <div><span>Marcadores</span><strong>{Array.isArray(customer.tags) && customer.tags.length ? customer.tags.join(', ') : '—'}</strong></div>
             </div>}
-          </Panel>
-          <Panel title="Endereço" icon={MapPin} action={user?.role !== 'operator' && <Link to={`/app/clientes/${id}/editar`}><Pencil size={15} /> Editar</Link>}>
-            <p className="customer-record-address">{address || 'Endereço não informado.'}</p>
-            {address && <a className="customer-record-map" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noreferrer"><MapPin size={15} /> Ver no mapa</a>}
           </Panel>
         </>}
       </div>

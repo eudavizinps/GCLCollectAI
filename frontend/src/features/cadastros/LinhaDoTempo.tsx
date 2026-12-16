@@ -61,6 +61,7 @@ function events(occurrences: RecordItem[], agreements: RecordItem[], payments: R
     text: [
       String(o.description || ''),
       o.result ? resultLabel(o.result) : '',
+      o.contact_phone ? `tel. ${o.contact_phone}` : '',
       o.duration_seconds != null ? formatDuration(Number(o.duration_seconds)) : '',
       o.promise_date ? `promessa de ${money(o.promise_amount)} em ${day(o.promise_date)}` : '',
       o.callback_at ? `retorno ${when(o.callback_at)}` : '',
@@ -119,7 +120,9 @@ export function Timeline(props: Props) {
 
   return (
     <>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 180px', gap: 8, padding: '10px 12px' }}>
+      <div
+        style={{ display: 'grid', gridTemplateColumns: '1fr 180px', gap: 8, padding: '10px 12px' }}
+      >
         <input
           aria-label="Buscar eventos"
           placeholder="Buscar eventos..."
