@@ -47,10 +47,18 @@ type Props = {
   /** fila, agendamento ou pesquisa */
   origin: string
   titles: RecordItem[]
+  phones: string[]
   onSaved: (message: string) => void
 }
 
-export function AttendancePanel({ customerId, customerName, origin, titles, onSaved }: Props) {
+export function AttendancePanel({
+  customerId,
+  customerName,
+  origin,
+  titles,
+  phones,
+  onSaved,
+}: Props) {
   const navigate = useNavigate()
   const fromQueue = origin === 'fila'
   // Vindo da fila o atendimento já começa contando.
@@ -58,6 +66,7 @@ export function AttendancePanel({ customerId, customerName, origin, titles, onSa
   const [clock, setClock] = useState(Date.now())
   const [type, setType] = useState('contato_cliente')
   const [direction, setDirection] = useState('ativo')
+  const [chosenPhone, setChosenPhone] = useState('')
   const [description, setDescription] = useState('')
   const [promiseDate, setPromiseDate] = useState('')
   const [promiseAmount, setPromiseAmount] = useState('')
@@ -65,6 +74,8 @@ export function AttendancePanel({ customerId, customerName, origin, titles, onSa
   const [titleIds, setTitleIds] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // o primeiro da lista vale até o operador escolher outro
+  const phone = phones.includes(chosenPhone) ? chosenPhone : phones[0]
   const today = new Date().toLocaleDateString('sv-SE')
 
   useEffect(() => {
@@ -78,6 +89,7 @@ export function AttendancePanel({ customerId, customerName, origin, titles, onSa
     setStartedAt(null)
     setType('contato_cliente')
     setDirection('ativo')
+    setChosenPhone('')
     setDescription('')
     setPromiseDate('')
     setPromiseAmount('')
@@ -125,6 +137,7 @@ export function AttendancePanel({ customerId, customerName, origin, titles, onSa
           duration_seconds: seconds,
           origin,
           direction,
+          ...(phone && { contact_phone: phone }),
           ...(result.code === 'promessa' && {
             promise_date: promiseDate,
             promise_amount: promiseAmount,
@@ -181,6 +194,18 @@ export function AttendancePanel({ customerId, customerName, origin, titles, onSa
                 <option value="receptivo">Receptiva (cliente ligou)</option>
               </select>
             </label>
+            {phones.length > 0 && (
+              <label>
+                Telefone usado
+                <select value={phone} onChange={(e) => setChosenPhone(e.target.value)}>
+                  {phones.map((item) => (
+                    <option key={item} value={item}>
+                      {item}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {type === 'promessa' && (
               <>
                 <label>

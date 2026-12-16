@@ -59,6 +59,7 @@ O perfil `superadmin` permanece no código legado, mas não pode iniciar sessão
 | Auditoria | Implementação básica | `backend/app/domain/comum.py` |
 | Regras de negociação por credor e cálculo por título | Implementado | `backend/app/domain/financial.py` e cadastro de credores |
 | Promessas, alegação de pagamento e linha do tempo na ficha | Implementado | `frontend/src/features/cadastros/LinhaDoTempo.tsx` |
+| Vários contatos e referências por cliente, com bloqueio e telefone usado na ligação | Implementado | `backend/app/domain/contacts.py` e `frontend/src/features/cadastros/PainelContatos.tsx` |
 | Recuperação de senha por e-mail | Indisponível, sinalizado na interface | — |
 | Provedor LLM real, bots e integrações externas | Pendente | — |
 | PostgreSQL e migrações | Pendente | — |
