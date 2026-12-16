@@ -146,12 +146,23 @@ def customer_record(customer_id: str, user: dict = Depends(current_user)):
         "overdue" if due_date and due_date < today else
         "due_today" if due_date == today else "collection"
     )
+    confirmed = [p for p in related["payments"] if p.get("status") == "confirmed" and p.get("confirmed_at")]
+    today_br = datetime.now(BR_TZ).date().isoformat()
+    related["occurrences"] = [
+        {**o, "promise_status": promise_status(o, confirmed, today_br)}
+        if o.get("promise_date") and o.get("at") else o
+        for o in related["occurrences"]
+    ]
     for resource in ("contracts", "receivables", "agreements", "payments", "occurrences"):
         related[resource].sort(key=lambda item: item.get("at", item.get("created_at", "")), reverse=True)
     return {
         "customer": customer,
         "portfolio": {"id": portfolio["id"], "name": portfolio.get("name", "")} if portfolio else None,
-        "creditor": {"id": creditor["id"], "name": creditor.get("name", "")} if creditor else None,
+        "creditor": {
+            "id": creditor["id"],
+            "name": creditor.get("name", ""),
+            "payment_instructions": creditor.get("payment_instructions", ""),
+        } if creditor else None,
         "can_manage": user["role"] != "operator"
         or customer.get("portfolio_id") in operator_portfolio_ids(db, user),
         **related,

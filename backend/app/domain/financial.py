@@ -5,7 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import HTTPException
 
-from app.domain.comum import get_scoped, now
+from app.domain.comum import get_scoped, now, scoped
 
 CENT = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -22,6 +22,18 @@ DEFAULT_REASONS = (
     "outro",
 )
 BREAK_REASONS = ("atraso_parcela", "desistencia", "renegociacao", "outro")
+APPROVAL_PCT = Decimal("20")  # desconto total acima disso vai para aprovação
+COMPONENTS = {"principal": "principal", "fine": "multa", "interest": "juros", "fees": "honorários"}
+# valem quando o credor não define a regra
+DEFAULT_RULES = {
+    "fine_pct": FINE_PCT,
+    "interest_pct": MONTHLY_INTEREST_PCT,
+    "fees_pct": FEES_PCT,
+    "max_installments": Decimal("12"),
+    "min_installment": Decimal("50"),
+    "min_down_pct": Decimal("0"),
+    **{f"max_discount_{c}": Decimal("30") for c in COMPONENTS},
+}
 
 
 def money(value) -> Decimal:
@@ -34,18 +46,55 @@ def money(value) -> Decimal:
     return result
 
 
-def charges(balance: Decimal, due_date: date, today: date) -> dict:
+def creditor_rules(creditor: dict) -> dict:
+    """Regra do credor; campo vazio cai no padrão."""
+    return {
+        key: Decimal(str(creditor[key])) if creditor.get(key) not in (None, "") else default
+        for key, default in DEFAULT_RULES.items()
+    }
+
+
+def title_rules(db: dict, tenant_id: str, customer: dict, titles: list[dict]) -> list[dict]:
+    """Regras do credor de cada título: pelo contrato e, sem ele, pela carteira."""
+    contracts = {c["id"]: c for c in scoped(db, "contracts", tenant_id)}
+    portfolios = {p["id"]: p for p in scoped(db, "portfolios", tenant_id)}
+    creditors = {c["id"]: c for c in scoped(db, "creditors", tenant_id)}
+    result = []
+    for title in titles:
+        creditor_id = contracts.get(title.get("contract_id"), {}).get("creditor_id")
+        if not creditor_id:
+            portfolio_id = title.get("portfolio_id") or customer.get("portfolio_id")
+            creditor_id = portfolios.get(portfolio_id, {}).get("creditor_id")
+        result.append(creditor_rules(creditors.get(creditor_id, {})))
+    return result
+
+
+def strictest(rules: list[dict]) -> dict:
+    """Vários credores na mesma proposta: vale o limite mais apertado."""
+    limits = {
+        key: min(r[key] for r in rules)
+        for key in DEFAULT_RULES
+        if key.startswith("max_")
+    }
+    limits["min_installment"] = max(r["min_installment"] for r in rules)
+    limits["min_down_pct"] = max(r["min_down_pct"] for r in rules)
+    return limits
+
+
+def percent(value: Decimal, pct: Decimal) -> Decimal:
+    return (value * pct / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def charges(balance: Decimal, due_date: date, today: date, rules: dict = DEFAULT_RULES) -> dict:
     """Encargos de um título vencido; título em dia não tem encargos."""
     days = max((today - due_date).days, 0)
     if not days:
         return {"days_late": 0, "fine": ZERO, "interest": ZERO, "fees": ZERO}
-    fine = (balance * FINE_PCT / 100).quantize(CENT, rounding=ROUND_HALF_UP)
-    interest = (balance * MONTHLY_INTEREST_PCT / 100 * days / 30).quantize(
+    fine = percent(balance, rules["fine_pct"])
+    interest = (balance * rules["interest_pct"] / 100 * days / 30).quantize(
         CENT, rounding=ROUND_HALF_UP
     )
-    fees = ((balance + fine + interest) * FEES_PCT / 100).quantize(
-        CENT, rounding=ROUND_HALF_UP
-    )
+    fees = percent(balance + fine + interest, rules["fees_pct"])
     return {"days_late": days, "fine": fine, "interest": interest, "fees": fees}
 
 
@@ -60,17 +109,23 @@ def simulate(
     first_due: date,
     frequency: str = "mensal",
     default_reason: str = "",
+    component_discounts: dict | None = None,
+    calc_date: date | None = None,
 ) -> dict:
-    get_scoped(db, "customers", customer_id, tenant_id)
+    customer = get_scoped(db, "customers", customer_id, tenant_id)
     if not receivable_ids or len(set(receivable_ids)) != len(receivable_ids):
         raise HTTPException(422, "Selecione títulos distintos")
-    if not 1 <= installments <= 12:
-        raise HTTPException(422, "Parcelamento máximo: 12")
     today = date.today()
+    calc_date = calc_date or today
     if first_due < today:
         raise HTTPException(422, "Vencimento inicial no passado")
-    if discount_pct < 0 or discount_pct > 30:
-        raise HTTPException(422, "Desconto permitido até 30%, sujeito a aprovação")
+    if calc_date < today or calc_date > max(first_due, today):
+        raise HTTPException(422, "A data do cálculo vai de hoje até o primeiro vencimento")
+    component_discounts = {k: v for k, v in (component_discounts or {}).items() if v}
+    if set(component_discounts) - set(COMPONENTS):
+        raise HTTPException(422, "Componente de desconto inválido")
+    if component_discounts and discount_pct:
+        raise HTTPException(422, "Use o desconto geral ou o desconto por item, não os dois")
     if frequency not in INTERVAL_DAYS:
         raise HTTPException(422, "Periodicidade inválida")
     if default_reason and default_reason not in DEFAULT_REASONS:
@@ -86,27 +141,50 @@ def simulate(
         for t in titles
     ):
         raise HTTPException(422, "Título não elegível")
+    rules = title_rules(db, tenant_id, customer, titles)
+    limits = strictest(rules)
+    max_installments = int(limits["max_installments"])
+    if not 1 <= installments <= max_installments:
+        raise HTTPException(422, f"Parcelamento máximo: {max_installments}")
+    pcts = {c: component_discounts.get(c, ZERO) if component_discounts else discount_pct for c in COMPONENTS}
+    for component, pct in pcts.items():
+        limit = limits[f"max_discount_{component}"]
+        if pct < 0 or pct > limit:
+            raise HTTPException(
+                422, f"Desconto de {COMPONENTS[component]} permitido até {limit}%"
+            )
     original = sum((money(t["balance"]) for t in titles), ZERO)
     per_title = [
-        charges(money(t["balance"]), date.fromisoformat(t["due_date"]), today)
-        for t in titles
+        charges(money(t["balance"]), date.fromisoformat(t["due_date"]), calc_date, rule)
+        for t, rule in zip(titles, rules)
     ]
     fine = sum((c["fine"] for c in per_title), ZERO)
     interest = sum((c["interest"] for c in per_title), ZERO)
     fees = sum((c["fees"] for c in per_title), ZERO)
     updated = original + fine + interest + fees
-    discount = (updated * discount_pct / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+    if component_discounts:
+        amounts_by_component = {"principal": original, "fine": fine, "interest": interest, "fees": fees}
+        discount = sum((percent(amounts_by_component[c], pcts[c]) for c in COMPONENTS), ZERO)
+        requires_approval = discount > percent(updated, APPROVAL_PCT)
+        discount_pct = (discount * 100 / updated).quantize(CENT, rounding=ROUND_HALF_UP)
+    else:
+        discount = percent(updated, discount_pct)
+        requires_approval = discount_pct > APPROVAL_PCT
     total = updated - discount
     down_payment = money(down_payment)
     if down_payment < 0 or down_payment > total:
         raise HTTPException(422, "Entrada inválida")
+    min_down = percent(total, limits["min_down_pct"])
+    if down_payment < min_down:
+        raise HTTPException(422, f"Entrada mínima: R$ {min_down}".replace(".", ","))
     remaining = total - down_payment
     if remaining == 0:
         raise HTTPException(
             422, "A entrada não pode quitar integralmente uma proposta parcelada"
         )
-    if remaining and remaining / installments < Decimal("50"):
-        raise HTTPException(422, "Parcela mínima: R$ 50,00")
+    min_installment = money(limits["min_installment"])
+    if remaining / installments < min_installment:
+        raise HTTPException(422, f"Parcela mínima: R$ {min_installment}".replace(".", ","))
     base = (remaining / installments).quantize(CENT, rounding=ROUND_HALF_UP)
     amounts = [base] * installments
     amounts[-1] = remaining - sum(amounts[:-1])
@@ -141,11 +219,25 @@ def simulate(
         "frequency": frequency,
         "default_reason": default_reason,
         "schedule": schedule,
-        "requires_approval": discount_pct > 20,
+        "calc_date": calc_date.isoformat(),
+        "titles": [
+            {
+                "receivable_id": t["id"],
+                "number": t.get("number", ""),
+                "balance": str(money(t["balance"])),
+                "days_late": c["days_late"],
+                "fine": str(c["fine"]),
+                "interest": str(c["interest"]),
+                "fees": str(c["fees"]),
+                "updated": str(money(t["balance"]) + c["fine"] + c["interest"] + c["fees"]),
+            }
+            for t, c in zip(titles, per_title)
+        ],
+        "requires_approval": requires_approval,
         "policy": (
-            "Títulos vencidos: multa de 2%, juros de 1% ao mês pro rata e honorários de 10%. "
-            "Desconto sobre o valor atualizado: até 20%; até 30% com aprovação; "
-            "até 12 parcelas; mínimo R$ 50 por parcela."
+            f"Até {max_installments} parcelas, mínimo de R$ {min_installment}. Limites de desconto: "
+            + ", ".join(f"{label} {limits[f'max_discount_{c}']}%" for c, label in COMPONENTS.items())
+            + f". Desconto total acima de {APPROVAL_PCT}% requer aprovação."
         ),
     }
 

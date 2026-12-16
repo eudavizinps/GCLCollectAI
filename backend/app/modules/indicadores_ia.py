@@ -10,7 +10,7 @@ from app.core.seguranca import current_user, require
 from app.core.storage import change, read
 from app.domain.permissoes import require_customer_access
 from app.domain.comum import audit, get_scoped, new_id, now, scoped
-from app.domain.financial import money, simulate
+from app.domain.financial import money, percent, simulate, strictest, title_rules
 
 router = APIRouter(tags=["insights"])
 
@@ -158,9 +158,18 @@ def _local_day(iso: str) -> str:
 
 
 def promise_status(o: dict, confirmed: list[dict], today_iso: str) -> str:
-    """Cumprida: pagamento confirmado do cliente entre a promessa e a data prometida."""
+    """Cumprida: pagamento confirmado do cliente entre a promessa e a data prometida.
+
+    Com títulos ligados à promessa, só conta o pagamento que os abateu.
+    """
+    titles = set(o.get("receivable_ids") or ())
     kept = any(
         p["customer_id"] == o["customer_id"]
+        and (
+            not titles
+            or not p.get("allocations")
+            or any(a["receivable_id"] in titles for a in p["allocations"])
+        )
         and o["at"] <= p["confirmed_at"]
         and _local_day(p["confirmed_at"]) <= o["promise_date"]
         for p in confirmed
@@ -327,16 +336,24 @@ def run_agent(agent: str, payload: AIInput, user: dict = Depends(current_user)):
         )
         if not ids:
             raise HTTPException(422, "Cliente sem título elegível")
+        # a proposta sugerida precisa caber nas regras do credor
+        chosen = [get_scoped(db, "receivables", i, tenant_id) for i in ids]
+        limits = strictest(title_rules(db, tenant_id, customer, chosen))
+        discount = min(Decimal("10"), *(limits[k] for k in limits if k.startswith("max_discount_")))
+        down = Decimal("0")
+        if limits["min_down_pct"]:
+            total = sum((money(t["balance"]) for t in chosen), Decimal("0"))
+            down = percent(total * 2, limits["min_down_pct"])  # folga para os encargos
         proposal = None
-        for count in (3, 2, 1):
+        for count in sorted({min(n, int(limits["max_installments"])) for n in (3, 2, 1)}, reverse=True):
             try:
                 proposal = simulate(
                     db,
                     tenant_id,
                     customer["id"],
                     ids,
-                    Decimal("10"),
-                    Decimal("0"),
+                    discount,
+                    down,
                     count,
                     date.today() + timedelta(days=7),
                 )

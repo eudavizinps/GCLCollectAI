@@ -19,10 +19,12 @@ class SimulationInput(BaseModel):
     receivable_ids: list[str]
     discount_pct: Decimal = Decimal("0")
     down_payment: Decimal = Decimal("0")
-    installments: int = Field(1, ge=1, le=12)
+    installments: int = Field(1, ge=1, le=60)
     first_due: date
     frequency: Literal["mensal", "quinzenal", "semanal"] = "mensal"
     default_reason: str = ""
+    component_discounts: dict[str, Decimal] | None = None
+    calc_date: date | None = None
 
 
 @router.post("/negotiations/simulate")
