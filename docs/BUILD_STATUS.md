@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Atendimento na ficha e fila montada pela API — 16/12/2026
+
+O acionamento passou a ser feito na própria ficha do cliente. A rota `GET /api/v1/queue` monta a fila no servidor, sem o limite anterior de 100 registros, com a ordem: retornos vencidos ou de hoje, promessas quebradas, marcador "prioridade" e maior atraso; quem já foi acionado hoje vai para o fim, salvo quando chega o horário de um retorno. Clientes suspensos, finalizados, com "não ligar" ou sem saldo ficam fora. A ocorrência ganhou `origin` (fila, pesquisa, agendamento) e `direction` (ativo, receptivo). Vindo da fila, o cronômetro começa ao abrir a ficha e o botão finaliza e abre o próximo cliente.
+
+Verificação: `python -m unittest tests.test_fila tests.test_painel_operador tests.test_encargos_quebra` em `backend/` passou (14 testes) e `npm run build` em `frontend/` passou. No navegador, como Operador: ordem da fila, início, validação de promessa sem data, avanço, pular, cancelar, cronômetro mantido ao salvar a classificação e retorno registrado a partir da pesquisa. Os dados de teste foram restaurados.
+
 ## Correções: marcadores na pesquisa e histórico da ficha — 13/12/2026
 
 A linha do cliente na pesquisa voltou a mostrar carteira, estágio e marcadores também no desktop (antes só no celular). O histórico de ocorrências da ficha mostra tipo e resultado com nomes legíveis ("Pediu retorno", "Com contato") em vez dos códigos gravados, usando os mesmos rótulos da fila de cobrança.
