@@ -478,6 +478,23 @@ def confirm_payment(item_id: str, user: dict = Depends(require("admin", "supervi
     return change(operation)
 
 
+def restore_after_break(db: dict, tenant_id: str, agreement: dict, reversed_payment: dict) -> None:
+    confirmed = [p for p in scoped(db, "payments", tenant_id)
+                 if p["agreement_id"] == agreement["id"] and p["status"] == "confirmed"]
+    originals = {a["receivable_id"]: money(a["original_balance"]) for a in agreement["title_allocations"]}
+    for allocation in reversed_payment.get("allocations", []):
+        title_id = allocation["receivable_id"]
+        title = get_scoped(db, "receivables", title_id, tenant_id)
+        if title.get("status") == "in_agreement":
+            raise HTTPException(409, "Título já está em outro acordo: quebre-o antes de estornar")
+        paid = sum((money(a["amount"]) for p in confirmed for a in p.get("allocations", [])
+                    if a["receivable_id"] == title_id), Decimal("0.00"))
+        before = max(originals[title_id] - paid, Decimal("0.00"))
+        after = max(originals[title_id] - paid + money(allocation["amount"]), Decimal("0.00"))
+        title["balance"] = str(money(title["balance"]) + after - before)
+        title["status"] = "paid" if money(title["balance"]) == 0 else "open"
+
+
 @router.post("/payments/{item_id}/reverse")
 def reverse_payment(item_id: str, user: dict = Depends(require("admin", "supervisor"))):
     def operation(db):
@@ -490,7 +507,12 @@ def reverse_payment(item_id: str, user: dict = Depends(require("admin", "supervi
         amount = money(payment["amount"])
         agreement["paid"] = str(money(agreement["paid"]) - amount)
         agreement["balance"] = str(money(agreement["balance"]) + amount)
-        agreement["status"] = "active"
+        broken = agreement["status"] == "broken"
+        if broken:
+            # acordo quebrado continua quebrado; os títulos voltam a "original menos o que segue pago"
+            restore_after_break(db, user["tenant_id"], agreement, payment)
+        else:
+            agreement["status"] = "active"
         for allocation in payment.get("installment_allocations", []):
             installment = next(
                 part
@@ -500,7 +522,7 @@ def reverse_payment(item_id: str, user: dict = Depends(require("admin", "supervi
             installment["paid"] = str(
                 money(installment["paid"]) - money(allocation["amount"])
             )
-        for allocation in payment.get("allocations", []):
+        for allocation in [] if broken else payment.get("allocations", []):
             title = get_scoped(
                 db, "receivables", allocation["receivable_id"], user["tenant_id"]
             )
