@@ -85,6 +85,7 @@ SPECS = {
         "max_installments",
         "min_installment",
         "payment_instructions",
+        "due_rule",
     ),
     "portfolios": (
         "name",
@@ -284,6 +285,8 @@ def _validate_creditor_rules(data: dict) -> None:
         if key == "max_installments" and value != int(value):
             raise HTTPException(422, "Máximo de parcelas deve ser inteiro")
         data[key] = str(value)
+    if data.get("due_rule") not in (None, "", "mesmo_dia"):
+        raise HTTPException(422, "Regra de vencimento inválida")
     if len(str(data.get("payment_instructions", ""))) > 500:
         raise HTTPException(422, "Instruções de pagamento com mais de 500 caracteres")
 

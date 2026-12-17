@@ -150,6 +150,17 @@ def reject(
     return change(operation)
 
 
+def settlement_dues(item: dict, titles: list[dict], memory: dict) -> list[Decimal]:
+    """Quanto cada título passa a dever no acordo."""
+    if all("net" in memory.get(t["id"], {}) for t in titles):
+        return [money(memory[t["id"]]["net"]) for t in titles]
+    # proposta anterior à composição por título: rateia pelo valor atualizado, se houver
+    weights = [money(memory.get(t["id"], {}).get("updated", t["balance"])) for t in titles]
+    total = money(item["total"])
+    dues = [(total * weight / sum(weights)).quantize(Decimal("0.01")) for weight in weights[:-1]]
+    return [*dues, total - sum(dues)]
+
+
 @router.post("/negotiations/{item_id}/accept")
 def accept(
     item_id: str, user: dict = Depends(require("admin", "supervisor", "operator"))
@@ -158,23 +169,26 @@ def accept(
         item = require_record_access(db, "negotiations", item_id, user)
         if item["status"] not in ("draft", "approved", "counter_offer"):
             raise HTTPException(409, "Negociação não pode ser aceita")
-        set_status(item, "accepted", user["name"])
+        if item["schedule"][0]["due_date"] < date.today().isoformat():
+            raise HTTPException(409, "Proposta vencida: cancele e simule novamente")
         titles = [
             get_scoped(db, "receivables", title_id, user["tenant_id"])
             for title_id in item["receivable_ids"]
         ]
-        original = money(item["original"])
-        total = money(item["total"])
-        remaining_due = total
+        # a ordem gravada no acordo é a do abatimento: vencimento mais antigo primeiro
+        titles.sort(key=lambda t: (t.get("due_date", ""), t["id"]))
+        memory = {row["receivable_id"]: row for row in item.get("titles", [])}
+        for title in titles:
+            row = memory.get(title["id"])
+            if title.get("status") in ("paid", "disputed", "in_agreement") or (
+                row and money(row["balance"]) != money(title["balance"])
+            ):
+                raise HTTPException(409, "Os títulos mudaram desde a simulação: cancele e simule novamente")
+        set_status(item, "accepted", user["name"])
+        dues = settlement_dues(item, titles, memory)
         allocations = []
-        for index, title in enumerate(titles):
+        for title, due in zip(titles, dues):
             old_balance = money(title["balance"])
-            due = (
-                (old_balance * total / original).quantize(Decimal("0.01"))
-                if index < len(titles) - 1
-                else remaining_due
-            )
-            remaining_due -= due
             # encargos podem deixar o valor acordado acima do saldo original
             adjustment = due - old_balance
             if adjustment >= 0:
@@ -196,7 +210,7 @@ def accept(
             "number": f"AC-{len(scoped(db, 'agreements', user['tenant_id']))+1:05d}",
             "negotiation_id": item_id,
             "customer_id": item["customer_id"],
-            "receivable_ids": item["receivable_ids"],
+            "receivable_ids": [title["id"] for title in titles],
             "title_allocations": allocations,
             "total": item["total"],
             "paid": "0.00",

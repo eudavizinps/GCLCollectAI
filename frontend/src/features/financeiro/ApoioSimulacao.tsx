@@ -3,6 +3,8 @@ import { frequencies } from './PropostaAcordo'
 
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 const brl = (value: unknown) => currency.format(Number(value || 0))
+const plain = (value: unknown) =>
+  Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const day = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString('pt-BR')
 
 export type Limits = {
@@ -37,41 +39,47 @@ export function TitleBreakdown({ simulation }: { simulation: Simulation }) {
     ['Juros', brl(row.interest)],
     ['Honorários', brl(row.fees)],
     ['Atualizado', brl(row.updated)],
+    ['Desconto', brl(row.discount)],
+    ['No acordo', brl(row.net)],
   ]
   return (
     <>
       <div className="title-scroll">
       <table className="title-table">
+        <caption>Valores em R$</caption>
         <thead>
           <tr>
             <th>Título</th>
-            <th>Dias</th>
             <th>Saldo</th>
             <th>Multa</th>
             <th>Juros</th>
-            <th>Honorários</th>
-            <th>Atualizado</th>
+            <th>Honor.</th>
+            <th>Atualiz.</th>
+            <th>Desc.</th>
+            <th>No acordo</th>
           </tr>
         </thead>
         <tbody>
           {simulation.titles.map((row) => (
             <tr key={row.receivable_id}>
-              <td>{row.number}</td>
-              <td>{row.days_late}</td>
-              {cells(row).map(([label, value]) => (
-                <td key={label}>{value}</td>
+              <td>
+                {row.number}
+                <br />
+                <small>{row.days_late} dias</small>
+              </td>
+              {[row.balance, row.fine, row.interest, row.fees, row.updated, row.discount, row.net].map((value, index) => (
+                <td key={index}>{plain(value)}</td>
               ))}
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr>
-            <th colSpan={2}>Total</th>
-            <th>{brl(simulation.original)}</th>
-            <th>{brl(simulation.fine)}</th>
-            <th>{brl(simulation.interest)}</th>
-            <th>{brl(simulation.fees)}</th>
-            <th>{brl(simulation.updated)}</th>
+            <th>Total</th>
+            {[simulation.original, simulation.fine, simulation.interest, simulation.fees, simulation.updated,
+              simulation.discount, simulation.total].map((value, index) => (
+              <th key={index}>{plain(value)}</th>
+            ))}
           </tr>
         </tfoot>
       </table>

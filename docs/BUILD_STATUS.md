@@ -1,5 +1,16 @@
 # Estado do build — 01/11/2026
 
+## Política financeira por título — 17/12/2026
+
+- Nenhuma parcela fica abaixo do piso: os centavos que sobram vão para as primeiras.
+- A simulação grava, por título, encargos, desconto e valor no acordo, além das regras usadas; o aceite usa essa composição.
+- Acordos novos abatem primeiro o vencimento mais antigo.
+- O credor pode definir vencimento no mesmo dia do mês; sem definição, continua a cada 30 dias. Com vários credores, vale só se todos definirem.
+- O aceite recusa proposta com 1º vencimento passado ou com título alterado desde a simulação.
+- Acordos já criados não são recalculados. Proposta anterior a esta mudança é rateada pelo valor atualizado de cada título.
+
+Passaram 57 testes do backend e `npm run build`. A tela de simulação foi conferida no Edge; aceite e pagamento, só por teste automatizado.
+
 ## Assistente com dados verificáveis — 17/12/2026
 
 O resumo do cliente separa em atraso, a vencer, contestado e quitado, com data de referência e dados ausentes. A sugestão usa só títulos visíveis e disponíveis, compara até duas condições do simulador oficial e explica a diferença. Os rascunhos variam por finalidade, só citam valores vindos do simulador e são editáveis antes de copiar. Sem LLM externo; nada é enviado nem gravado além do registro da execução.

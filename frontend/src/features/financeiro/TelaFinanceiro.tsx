@@ -30,6 +30,8 @@ export type Simulation = {
     interest: string
     fees: string
     updated: string
+    discount: string
+    net: string
   }[]
   total: string
   down_payment: string
