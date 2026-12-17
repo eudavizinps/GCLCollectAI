@@ -2,7 +2,7 @@
 
 ## Seleção de títulos e conciliação de promessas — 17/12/2026
 
-A nova negociação consulta os títulos do cliente e revalida a reserva dentro da criação atômica. A apuração de promessas por valor alimenta a pesquisa, a fila, a agenda, a ficha e o painel individual. A memória de conciliação é calculada na leitura, inclusive para registros anteriores.
+A nova negociação consulta os títulos do cliente e revalida a reserva dentro da criação atômica. A apuração de promessas por valor alimenta a pesquisa, a fila, a agenda, a ficha e o painel individual. A memória de conciliação é calculada na leitura, inclusive para registros anteriores. Uma promessa feita depois que a anterior venceu, sobre os mesmos títulos, substitui a anterior: o pagamento vai para a nova e a antiga fica só no histórico, fora da fila e da agenda.
 
 O build de produção do frontend passou com `npm run build`. A suíte local do backend passou com `python -B -m unittest discover -s tests` (45 testes), cobrindo também duas criações concorrentes, isolamento por empresa e carteira, prazos em Brasília, estorno, pagamento parcial e atribuição ambígua.
 

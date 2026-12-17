@@ -63,7 +63,7 @@ def build_queue(db: dict, user: dict, now: datetime) -> dict:
             if not previous or o["promise_date"] < previous["promise_date"]:
                 overdue[customer_id] = o
         if (customer_id in customers and o.get("operator_id") == user["id"]
-                and assessment["promise_status"] not in ("kept", "late")):
+                and assessment["promise_status"] not in ("kept", "late") and not assessment["promise_replaced"]):
             agenda.append({"id": o["id"], "customer_id": customer_id, "customer": customers[customer_id]["name"],
                            "callback_at": "", "promise_date": o["promise_date"],
                            "promise_amount": o.get("promise_amount"), **assessment})
