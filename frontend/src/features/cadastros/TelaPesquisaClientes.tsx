@@ -395,7 +395,9 @@ export function CustomerSearchPage() {
           ])}
           {choice('Promessa', 'promise', filters, updateFilters, ClipboardList, [
             { value: '', label: 'Todas' }, { value: 'pending', label: 'Em aberto' },
-            { value: 'kept', label: 'Paga' }, { value: 'broken', label: 'Quebrada' },
+            { value: 'kept', label: 'Cumprida no prazo' }, { value: 'partial', label: 'Parcial' },
+            { value: 'late', label: 'Regularizada após o prazo' }, { value: 'broken', label: 'Vencida sem pagamento' },
+            { value: 'overdue', label: 'Vencida com saldo' }, { value: 'review', label: 'Requer revisão' },
             { value: 'none', label: 'Sem promessa' },
           ])}
           {choice('Acionado hoje', 'called_today', filters, updateFilters, Phone, [

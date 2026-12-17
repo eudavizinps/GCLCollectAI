@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { describePromise } from '../cobrancas/promessas'
 import { Pin } from 'lucide-react'
 import { post, type RecordItem } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
@@ -13,11 +14,6 @@ const kinds = {
 }
 type Kind = keyof typeof kinds
 
-const promiseLabels: Record<string, string> = {
-  pending: 'Em aberto',
-  kept: 'Paga',
-  broken: 'Quebrada',
-}
 const claimLabels: Record<string, string> = {
   a_confirmar: 'A confirmar',
   confirmado: 'Confirmado',
@@ -63,7 +59,7 @@ function events(occurrences: RecordItem[], agreements: RecordItem[], payments: R
       o.result ? resultLabel(o.result) : '',
       o.contact_phone ? `tel. ${o.contact_phone}` : '',
       o.duration_seconds != null ? formatDuration(Number(o.duration_seconds)) : '',
-      o.promise_date ? `promessa de ${money(o.promise_amount)} em ${day(o.promise_date)}` : '',
+      o.promise_date ? `promessa ${o.promise_amount ? money(o.promise_amount) : "sem valor informado"} em ${day(o.promise_date)}` : '',
       o.callback_at ? `retorno ${when(o.callback_at)}` : '',
     ]
       .filter(Boolean)
@@ -156,7 +152,7 @@ export function Timeline(props: Props) {
                 {o && (
                   <div className="inline-actions">
                     {Boolean(o.promise_status) && (
-                      <span className="pill">{promiseLabels[String(o.promise_status)]}</span>
+                      <span className="pill">{describePromise({ ...o, promise_status: String(o.promise_status) })}</span>
                     )}
                     {Boolean(o.claim_status) && (
                       <span className="pill">{claimLabels[String(o.claim_status)]}</span>

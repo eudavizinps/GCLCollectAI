@@ -6,6 +6,12 @@ import { EmptyState, ErrorState, LoadingState } from '../../components/shared/Es
 import { downloadCsv, fetchAll, get, post, type Paged, type RecordItem } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
 import { AgreementSchedule, frequencies, Proposal } from './PropostaAcordo'
+import { NegotiationCustomerPicker } from './SeletorClienteNegociacao'
+
+type TitleSelection = {
+  customer: { id: string; name: string }
+  titles: { id: string; number: string; balance: string; due_date: string; contract?: string; creditor?: string; unavailable: string }[]
+}
 
 type Simulation = {
   original: string
@@ -80,7 +86,8 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
   const [items, setItems] = useState<RecordItem[]>([])
   const [detail, setDetail] = useState<RecordItem | null>(null)
   const [customers, setCustomers] = useState<RecordItem[]>([])
-  const [titles, setTitles] = useState<RecordItem[]>([])
+  const [selection, setSelection] = useState<TitleSelection | null>(null)
+  const [titlesRevision, setTitlesRevision] = useState(0)
   const [agreements, setAgreements] = useState<RecordItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -104,24 +111,47 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState('pix')
   const [busy, setBusy] = useState(false)
+  const creating = mode === 'create' && section === 'negotiations'
+  const changeCustomer = (id: string) => {
+    setCustomerId(id)
+    setSelection(null)
+    setError('')
+    setSelected([])
+    setSimulation(null)
+  }
   useEffect(() => {
+    if (!creating || !customerId) return
+    let active = true
+    get<TitleSelection>(`/customers/${encodeURIComponent(customerId)}/negotiation-titles`)
+      .then((data) => {
+        if (!active) return
+        setSelection(data)
+        const available = new Set(data.titles.filter((t) => !t.unavailable).map((t) => t.id))
+        setSelected((current) => current.filter((id) => available.has(id)))
+      })
+      .catch((err) => { if (active) { setSelection(null); setSelected([]); setError(err.message) } })
+    return () => { active = false }
+  }, [customerId, creating, titlesRevision])
+  useEffect(() => {
+    if (creating) { setLoading(false); return }
+    let active = true
     setLoading(true)
     setError('')
     Promise.all([
       get<Paged<RecordItem>>(`/${section}?size=100`),
       get<Paged<RecordItem>>('/customers?size=100'),
-      get<Paged<RecordItem>>('/receivables?size=100'),
       get<Paged<RecordItem>>('/agreements?size=100'),
     ])
-      .then(([data, c, t, a]) => {
+      .then(([data, c, a]) => {
+        if (!active) return
         setItems(data.items)
         setCustomers(c.items)
-        setTitles(t.items)
         setAgreements(a.items)
       })
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
-  }, [section, refresh])
+      .catch((err) => { if (active) setError(err.message) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [section, refresh, creating])
   useEffect(() => {
     if (mode === 'detail')
       get<RecordItem>(`/${section}/${suffix[0]}`)
@@ -164,6 +194,8 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
     try {
       setSimulation(await post<Simulation>('/negotiations/simulate', payload))
     } catch (err) {
+      setSimulation(null)
+      setTitlesRevision((value) => value + 1)
       setError((err as Error).message)
     } finally {
       setBusy(false)
@@ -177,6 +209,8 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
       navigate(`${base}/${created.id}`)
       reload()
     } catch (err) {
+      setSimulation(null)
+      setTitlesRevision((value) => value + 1)
       setError((err as Error).message)
     } finally {
       setBusy(false)
@@ -233,26 +267,12 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
           }
         />
         <div className="finance-create">
-          <div className="panel">
+          <fieldset className="panel" disabled={busy} style={{ minWidth: 0, margin: 0 }}>
+            {customerId ? <div className="inline-actions">
+              <strong>{selection?.customer.name || (error ? 'Cliente indisponível' : 'Carregando cliente…')}</strong>
+              <button type="button" className="secondary-button" onClick={() => changeCustomer('')}>Trocar cliente</button>
+            </div> : <NegotiationCustomerPicker onChoose={changeCustomer} />}
             <div className="form-grid">
-              <label>
-                Cliente
-                <select
-                  value={customerId}
-                  onChange={(e) => {
-                    setCustomerId(e.target.value)
-                    setSelected([])
-                    setSimulation(null)
-                  }}
-                >
-                  <option value="">Selecione...</option>
-                  {customers.map((customer) => (
-                    <option key={customer.id} value={customer.id}>
-                      {String(customer.name)}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <label>
                 Desconto (%)
                 <input
@@ -363,14 +383,14 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                 </select>
               </label>
             </div>
-            <h3>Títulos elegíveis</h3>
+            <h3>Títulos do cliente</h3>
+            {selection?.titles.length === 0 && <p>Nenhum título cadastrado para este cliente.</p>}
             <div className="selection-list">
-              {titles
-                .filter((t) => t.customer_id === customerId && Number(t.balance) > 0)
-                .map((t) => (
+              {selection?.titles.map((t) => (
                   <label key={t.id}>
                     <input
                       type="checkbox"
+                      disabled={Boolean(t.unavailable)}
                       checked={selected.includes(t.id)}
                       onChange={(e) => {
                         setSelected(
@@ -383,6 +403,8 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                     />
                     <span>
                       {String(t.number)} · Venc. {String(t.due_date)}
+                      {t.contract && ` · Contrato ${t.contract}`}{t.creditor && ` · ${t.creditor}`}
+                      {t.unavailable && ` · ${t.unavailable}`}
                     </span>
                     <strong>{brl(t.balance)}</strong>
                   </label>
@@ -410,7 +432,7 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                 Simular proposta
               </button>
             </div>
-          </div>
+          </fieldset>
           <div className="panel simulation-panel">
             <div className="eyebrow">SIMULAÇÃO OFICIAL</div>
             <h2>Condições da proposta</h2>

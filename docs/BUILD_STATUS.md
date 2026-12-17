@@ -1,5 +1,13 @@
 # Estado do build — 01/11/2026
 
+## Seleção de títulos e conciliação de promessas — 17/12/2026
+
+A nova negociação consulta os títulos do cliente e revalida a reserva dentro da criação atômica. A apuração de promessas por valor alimenta a pesquisa, a fila, a agenda, a ficha e o painel individual. A memória de conciliação é calculada na leitura, inclusive para registros anteriores.
+
+O build de produção do frontend passou com `npm run build`. A suíte local do backend passou com `python -B -m unittest discover -s tests` (45 testes), cobrindo também duas criações concorrentes, isolamento por empresa e carteira, prazos em Brasília, estorno, pagamento parcial e atribuição ambígua.
+
+No Edge, com API e banco fictício temporários, um operador navegou entre páginas de clientes, pesquisou um cliente além da primeira centena e simulou pela pesquisa de Nova negociação e pelo atalho da ficha. Uma reserva interveniente recusou a gravação e a tela manteve o outro título selecionado. Na mesma base, a promessa vencida de R$ 100 com R$ 1 confirmado exibiu saldo de R$ 99 na ficha, fila e painel. A pesquisa por promessa parcial foi conferida também no navegador. Na API, os filtros de parcial, vencida e cumprida devolveram as contagens esperadas.
+
 ## Pesquisa e distribuição — 17/12/2026
 
 A pesquisa ganhou filtros por equipe, operador, retorno agendado, situação da promessa, acordo quebrado, acionado hoje e dias sem acionamento. Os filtros salvos passaram para o servidor, com opção de compartilhar (admin e supervisor); os que estavam no navegador sobem na primeira abertura. A suspensão de cobrança tem motivo e prazo, tira o cliente da fila e vence sozinha. O supervisor distribui os clientes com saldo de uma carteira entre operadores da equipe, vê antes e depois e pode priorizar na fila.

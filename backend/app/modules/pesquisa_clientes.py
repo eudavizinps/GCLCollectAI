@@ -11,7 +11,7 @@ from app.core.storage import change, read
 from app.domain.comum import audit, get_scoped, is_suspended, new_id, now, scoped
 from app.domain.contacts import contacts_of
 from app.domain.permissoes import operator_portfolio_ids, operator_team_id, visible_records
-from app.modules.indicadores_ia import BR_TZ, _local_day, promise_status
+from app.domain.promessas import BR_TZ, local_day as _local_day, reconcile_promises
 
 router = APIRouter(tags=["customers"])
 PRIORITY_TAG = "prioridade"
@@ -48,18 +48,25 @@ def build_queue(db: dict, user: dict, now: datetime) -> dict:
         if Decimal(str(title.get("balance", "0"))) > 0:
             open_titles.setdefault(title["customer_id"], []).append(title)
     last: dict[str, dict] = {}
-    last_contact: dict[str, dict] = {}
-    for o in sorted(
-        (o for o in scoped(db, "occurrences", tenant_id) if o.get("at")), key=lambda o: o["at"]
-    ):
-        last[o["customer_id"]] = o
-        if o.get("result") != "sem_contato":
-            last_contact[o["customer_id"]] = o
-    confirmed = [
-        p
-        for p in scoped(db, "payments", tenant_id)
-        if p["status"] == "confirmed" and p.get("confirmed_at")
-    ]
+    occurrences = [o for o in scoped(db, "occurrences", tenant_id) if o.get("at")]
+    reconciled = reconcile_promises(occurrences, scoped(db, "payments", tenant_id), today_iso)
+    overdue = {}
+    agenda = []
+    for o in sorted(occurrences, key=lambda o: o["at"]):
+        customer_id = o["customer_id"]
+        last[customer_id] = o
+        assessment = reconciled.get(o["id"])
+        if not assessment:
+            continue
+        if assessment["promise_overdue"]:
+            previous = overdue.get(customer_id)
+            if not previous or o["promise_date"] < previous["promise_date"]:
+                overdue[customer_id] = o
+        if (customer_id in customers and o.get("operator_id") == user["id"]
+                and assessment["promise_status"] not in ("kept", "late")):
+            agenda.append({"id": o["id"], "customer_id": customer_id, "customer": customers[customer_id]["name"],
+                           "callback_at": "", "promise_date": o["promise_date"],
+                           "promise_amount": o.get("promise_amount"), **assessment})
 
     ranked = []
     for customer_id, customer in customers.items():
@@ -73,7 +80,7 @@ def build_queue(db: dict, user: dict, now: datetime) -> dict:
         ):
             continue
         latest = last.get(customer_id)
-        contact = last_contact.get(customer_id, {})
+        missed = overdue.get(customer_id)
         callback = str((latest or {}).get("callback_at", ""))[:16]
         called_today = bool(latest) and _local_day(latest["at"]) == today_iso
         due_dates = [date.fromisoformat(t["due_date"]) for t in titles if t.get("due_date")]
@@ -82,30 +89,27 @@ def build_queue(db: dict, user: dict, now: datetime) -> dict:
             rank, order, reason = 0, callback, "retorno"
         elif called_today:
             rank, order, reason = 4, latest["at"], "acionado_hoje"
-        elif contact.get("promise_date") and promise_status(contact, confirmed, today_iso) == "broken":
-            rank, order, reason = 1, contact["promise_date"], "promessa_quebrada"
+        elif missed:
+            rank, order, reason = 1, missed["promise_date"], "promessa_quebrada"
         elif PRIORITY_TAG in tags:
             rank, order, reason = 2, "", "prioridade"
         else:
             rank, order, reason = 3, "", ""
         item = {"id": customer_id, "name": customer.get("name", ""), "titles": len(titles),
                 "delay_days": delay, "reason": reason}
+        if missed:
+            item.update(reconciled[missed["id"]])
         ranked.append(((rank, order, -delay, item["name"]), item))
 
-    agenda = [
-        {
-            "id": o["id"],
-            "customer_id": i,
-            "customer": customers[i].get("name", ""),
-            "callback_at": o.get("callback_at", ""),
-            "promise_date": o.get("promise_date", ""),
-            "promise_amount": o.get("promise_amount", ""),
-        }
-        for i, o in last.items()
-        if i in customers
-        and o.get("operator_id") == user["id"]
-        and (o.get("callback_at") or o.get("promise_date"))
-    ]
+    scheduled = {item["id"]: item for item in agenda}
+    for customer_id, o in last.items():
+        if customer_id not in customers or o.get("operator_id") != user["id"] or not o.get("callback_at"):
+            continue
+        if o["id"] in scheduled:
+            scheduled[o["id"]]["callback_at"] = o["callback_at"]
+        else:
+            agenda.append({"id": o["id"], "customer_id": customer_id, "customer": customers[customer_id]["name"],
+                           "callback_at": o["callback_at"], "promise_date": "", "promise_amount": None})
     agenda.sort(key=lambda a: a["callback_at"] or a["promise_date"])
     return {"items": [item for _, item in sorted(ranked, key=lambda r: r[0])], "agenda": agenda}
 
@@ -150,13 +154,8 @@ def customer_record(customer_id: str, user: dict = Depends(current_user)):
         "overdue" if due_date and due_date < today else
         "due_today" if due_date == today else "collection"
     )
-    confirmed = [p for p in related["payments"] if p.get("status") == "confirmed" and p.get("confirmed_at")]
-    today_br = datetime.now(BR_TZ).date().isoformat()
-    related["occurrences"] = [
-        {**o, "promise_status": promise_status(o, confirmed, today_br)}
-        if o.get("promise_date") and o.get("at") else o
-        for o in related["occurrences"]
-    ]
+    assessments = reconcile_promises(related["occurrences"], related["payments"], datetime.now(BR_TZ).date().isoformat())
+    related["occurrences"] = [{**o, **assessments.get(o["id"], {})} for o in related["occurrences"]]
     for resource in ("contracts", "receivables", "agreements", "payments", "occurrences"):
         related[resource].sort(key=lambda item: item.get("at", item.get("created_at", "")), reverse=True)
     return {
@@ -205,7 +204,7 @@ def search_customers(
     operator_id: str = "",  # "none" = sem operador
     team_id: str = "",
     callback: str = Query("", pattern="^(|sim|atrasado|nao)$"),
-    promise: str = Query("", pattern="^(|pending|kept|broken|none)$"),
+    promise: str = Query("", pattern="^(|pending|kept|broken|partial|late|review|overdue|none)$"),
     idle_days: int | None = Query(None, ge=0),
     called_today: str = Query("", pattern="^(|sim|nao)$"),
     sort: str = Query("due_asc", pattern="^(due_asc|due_desc|name|amount_desc|delay_desc)$"),
@@ -224,16 +223,18 @@ def search_customers(
     occurrences = scoped(db, "occurrences", tenant_id)
     contacted = {item.get("customer_id") for item in occurrences}
     last: dict[str, dict] = {}
-    last_promise: dict[str, dict] = {}
+    now_br = datetime.now(BR_TZ).replace(tzinfo=None)
+    assessments = reconcile_promises(occurrences, scoped(db, "payments", tenant_id), now_br.date().isoformat()) if promise else {}
+    matching_customers = set()
+    with_promises = set()
     for o in sorted((o for o in occurrences if o.get("at")), key=lambda o: o["at"]):
         last[o["customer_id"]] = o
-        if o.get("promise_date"):
-            last_promise[o["customer_id"]] = o
-    confirmed = [
-        p for p in scoped(db, "payments", tenant_id)
-        if p["status"] == "confirmed" and p.get("confirmed_at")
-    ]
-    now_br = datetime.now(BR_TZ).replace(tzinfo=None)
+        assessment = assessments.get(o["id"])
+        if assessment:
+            with_promises.add(o["customer_id"])
+            if (assessment["promise_status"] == promise or (promise == "review" and assessment["promise_review"])
+                    or (promise == "overdue" and assessment["promise_overdue"])):
+                matching_customers.add(o["customer_id"])
     manageable_portfolios = operator_portfolio_ids(db, user) if user["role"] == "operator" else None
     today = date.today()
     results = []
@@ -319,11 +320,10 @@ def search_customers(
             continue
         if callback == "atrasado" and not (scheduled and scheduled < now_br.isoformat(timespec="minutes")):
             continue
-        if promise:
-            made = last_promise.get(customer["id"])
-            situation = promise_status(made, confirmed, now_br.date().isoformat()) if made else "none"
-            if situation != promise:
-                continue
+        if promise == "none" and customer["id"] in with_promises:
+            continue
+        if promise and promise != "none" and customer["id"] not in matching_customers:
+            continue
         idle = (
             (now_br.date() - date.fromisoformat(_local_day(latest["at"]))).days if latest else None
         )

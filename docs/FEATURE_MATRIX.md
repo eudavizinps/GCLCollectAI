@@ -1,5 +1,12 @@
 # Matriz de funcionalidades — 01/11/2026
 
+## Negociação por cliente e apuração de promessas — 17/12/2026
+
+- **Nova negociação.** A ficha resolve o cliente pelo identificador. No menu Negociações, a busca por nome ou documento é paginada. A seleção carrega os títulos daquele cliente, com contrato, credor, vencimento, saldo e motivo de indisponibilidade. Simular e salvar verificam a carteira autorizada e a disponibilidade. Se outra proposta reservar um título, a tela atualiza a lista e mantém as demais escolhas válidas.
+- **Promessa por valor.** Ficha, agenda, fila, busca e painel usam a mesma apuração em centavos. Contam pagamentos confirmados desde a criação da promessa, respeitando os títulos vinculados. A apuração exclui lançamentos pendentes e estornados. Uma promessa parcial exibe valor atribuído, saldo e atraso. Uma quitação após a data-limite em Brasília aparece como regularizada após o prazo.
+- **Atribuição e revisão.** Uma promessa geral pode receber um pagamento sem título identificado quando o vínculo com ela for inequívoco. Sobreposições entre promessas do mesmo cliente, pagamentos sem identificação para uma promessa vinculada a títulos e promessas históricas sem valor exigem revisão. Uma parcela de pagamento ambígua fica sem atribuição automática. A sinalização é consultiva.
+- **Indicadores.** O painel lista as promessas dos últimos 30 dias do operador. A taxa de cumprimento no prazo divide as cumpridas no prazo pelas promessas dessa janela com prazo encerrado, excluindo as que requerem revisão dos dois grupos. A busca por situação encontra clientes com pelo menos uma promessa correspondente. A fila considera o saldo das promessas vencidas mesmo após um novo contato.
+
 ## Pesquisa de clientes — 18/11/2026
 
 A tela `/app/clientes` permite pesquisar por nome, CPF/CNPJ, contrato, telefone, credor, produto (carteira), status da cobrança, situação do acordo, vencimento, valor em aberto e dias de atraso. A lista de resultados fica oculta até o usuário preencher ao menos um filtro e pesquisar; ao alterar ou limpar filtros, ela volta a ficar oculta. Os resultados têm ordenação, paginação e acesso à ficha e ligação. Todos os três perfis consultam todos os clientes cadastrados da própria empresa, inclusive quitados e inativos. Ações como registrar ocorrência e alterar ficha continuam limitadas às carteiras autorizadas para o Operador. Produto corresponde à carteira nesta demonstração, pois não existe um cadastro separado de produtos.
@@ -52,7 +59,7 @@ O perfil `superadmin` permanece no código legado, mas não pode iniciar sessão
 | Pagamento demonstrativo, confirmação, estorno e saldo dos títulos | Implementado | `backend/app/modules/financeiro.py` |
 | Dashboard e analytics | Métricas principais e filtros do dashboard implementados | `backend/app/modules/indicadores_ia.py` |
 | Pesquisa de clientes: ações em lote e filtros salvos | Até 200 clientes por ação, tudo ou nada, com auditoria por cliente; filtros salvos no navegador, por usuário | `backend/app/modules/cadastros.py` e `frontend/src/features/cadastros/TelaPesquisaClientes.tsx` |
-| Painel do operador | Acionamentos do dia, taxa de contato, tempo médio, média diária, valor prometido, acordos do dia, promessas cumpridas/pendentes/quebradas e últimos acionamentos | `frontend/src/features/painel/TelaPainelOperador.tsx` |
+| Painel do operador | Acionamentos, contatos, tempo médio, acordos e valor prometido por período. Situação, saldo e cumprimento no prazo das promessas dos últimos 30 dias | `frontend/src/features/painel/TelaPainelOperador.tsx` |
 | Quatro agentes determinísticos | Implementados em modo demo | `backend/app/modules/indicadores_ia.py` e `frontend/src/features/agentes_ia/` |
 | Relatórios CSV e impressão/PDF do navegador | Parcial | `frontend/src/features/relatorios/` |
 | Usuários, perfil, configurações e notificações | Parcial | `backend/app/modules/administracao.py` e respectivas telas |
