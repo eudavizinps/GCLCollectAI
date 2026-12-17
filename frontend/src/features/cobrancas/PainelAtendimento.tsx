@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Handshake, PhoneCall, Play } from 'lucide-react'
 import { ErrorState } from '../../components/shared/EstadosPagina'
+import { useAuth } from '../../app/ContextoAutenticacao'
 import { get, post, type RecordItem } from '../../servicos/api'
 
 const RESULTS = [
@@ -63,21 +64,31 @@ export function AttendancePanel({
   const navigate = useNavigate()
   const fromQueue = origin === 'fila'
   // Vindo da fila o atendimento já começa contando.
-  const [startedAt, setStartedAt] = useState<number | null>(fromQueue ? Date.now() : null)
+  const { user } = useAuth()
+  // rascunho por aba do navegador: ir à simulação e voltar não perde o atendimento
+  const draftKey = `collectai-atendimento-${user?.id}-${customerId}`
+  const [draft] = useState<Record<string, any>>(() => JSON.parse(sessionStorage.getItem(draftKey) || '{}'))
+  const [startedAt, setStartedAt] = useState<number | null>(draft.startedAt ?? (fromQueue ? Date.now() : null))
   const [clock, setClock] = useState(Date.now())
-  const [type, setType] = useState('contato_cliente')
-  const [direction, setDirection] = useState('ativo')
-  const [chosenPhone, setChosenPhone] = useState('')
-  const [description, setDescription] = useState('')
-  const [promiseDate, setPromiseDate] = useState('')
-  const [promiseAmount, setPromiseAmount] = useState('')
-  const [callbackAt, setCallbackAt] = useState('')
-  const [titleIds, setTitleIds] = useState<string[]>([])
+  const [type, setType] = useState<string>(draft.type ?? 'contato_cliente')
+  const [direction, setDirection] = useState<string>(draft.direction ?? 'ativo')
+  const [chosenPhone, setChosenPhone] = useState<string>(draft.chosenPhone ?? '')
+  const [description, setDescription] = useState<string>(draft.description ?? '')
+  const [promiseDate, setPromiseDate] = useState<string>(draft.promiseDate ?? '')
+  const [promiseAmount, setPromiseAmount] = useState<string>(draft.promiseAmount ?? '')
+  const [callbackAt, setCallbackAt] = useState<string>(draft.callbackAt ?? '')
+  const [titleIds, setTitleIds] = useState<string[]>(draft.titleIds ?? [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   // o primeiro da lista vale até o operador escolher outro
   const phone = phones.includes(chosenPhone) ? chosenPhone : phones[0]
   const today = new Date().toLocaleDateString('sv-SE')
+
+  useEffect(() => {
+    if (!startedAt) return sessionStorage.removeItem(draftKey)
+    sessionStorage.setItem(draftKey, JSON.stringify({ startedAt, type, direction, chosenPhone, description,
+      promiseDate, promiseAmount, callbackAt, titleIds }))
+  }, [startedAt, type, direction, chosenPhone, description, promiseDate, promiseAmount, callbackAt, titleIds])
 
   useEffect(() => {
     if (!startedAt) return

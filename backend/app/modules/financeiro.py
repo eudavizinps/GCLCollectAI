@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.core.seguranca import current_user, require
@@ -10,7 +10,10 @@ from app.core.storage import change, read
 from app.domain.permissoes import require_customer_access, require_record_access, visible_records
 from app.domain.comum import audit, get_scoped, new_id, notify, now, scoped
 from app.domain.financial import (
+    APPROVAL_PCT,
     reserved_titles,
+    strictest,
+    title_rules,
     title_creditors,
     unavailable_reason,
     break_agreement,
@@ -52,6 +55,18 @@ def negotiation_titles(customer_id: str, user: dict = Depends(current_user)):
             for t, creditor in zip(titles, title_creditors(db, tenant_id, customer, titles))
         ],
     }
+
+
+@router.get("/customers/{customer_id}/negotiation-limits")
+def negotiation_limits(customer_id: str, ids: list[str] = Query(), user: dict = Depends(current_user)):
+    db = read()
+    customer = require_customer_access(db, user, customer_id)
+    titles = [t for t in visible_records(db, "receivables", user)
+              if t["customer_id"] == customer_id and t["id"] in ids]
+    if len(titles) != len(set(ids)):
+        raise HTTPException(404, "Título não encontrado para este cliente")
+    limits = strictest(title_rules(db, user["tenant_id"], customer, titles))
+    return {**{key: str(value) for key, value in limits.items()}, "approval_pct": str(APPROVAL_PCT)}
 
 
 def simulate_selection(db: dict, user: dict, payload: SimulationInput):

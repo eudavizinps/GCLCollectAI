@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Simulação a partir da ficha — 17/12/2026
+
+Na aba Contratos / Débitos o operador seleciona os títulos, vê o motivo dos indisponíveis e abre a simulação. A tela mostra os limites do credor antes da primeira tentativa, o cálculo por título (tabela no desktop, detalhe expansível no celular) e compara duas condições. Voltar reabre a ficha na aba e na seleção; a pesquisa mantém filtros, página e ordenação; o atendimento em andamento não se perde. A posição de rolagem da pesquisa não é guardada.
+
+Passaram 47 testes do backend e `npm run build`. O fluxo foi conferido no Edge como operador, sem gravar negociação.
+
 ## Seleção de títulos e conciliação de promessas — 17/12/2026
 
 A nova negociação consulta os títulos do cliente e revalida a reserva dentro da criação atômica. A apuração de promessas por valor alimenta a pesquisa, a fila, a agenda, a ficha e o painel individual. A memória de conciliação é calculada na leitura, inclusive para registros anteriores. Uma promessa feita depois que a anterior venceu, sobre os mesmos títulos, substitui a anterior: o pagamento vai para a nova e a antiga fica só no histórico, fora da fila e da agenda.
