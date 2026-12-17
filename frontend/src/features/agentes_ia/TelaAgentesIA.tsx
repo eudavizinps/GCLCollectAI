@@ -14,6 +14,15 @@ import { PageHeader } from '../../components/shared/CabecalhoPagina'
 import { ErrorState } from '../../components/shared/EstadosPagina'
 import { downloadCsv, get, post, type Paged, type RecordItem } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
+import { NegotiationCustomerPicker } from '../financeiro/SeletorClienteNegociacao'
+import { AgentResultView, asText, brl, day, type AgentResult } from './ResultadoAgente'
+
+type Selection = {
+  customer: { id: string; name: string }
+  titles: { id: string; number: string; balance: string; due_date: string; unavailable: string }[]
+}
+type Scenario = { discount_pct: string; installments: string; down_payment: string }
+const emptyScenario = { discount_pct: '', installments: '', down_payment: '' }
 
 const agents = [
   {
@@ -53,7 +62,10 @@ export function AIPage() {
   const availableAgents =
     user?.role === 'operator' ? agents.filter((agent) => agent.slug !== 'gerencial') : agents
   const current = availableAgents.find((agent) => path.endsWith('/' + agent.slug))
-  const [customers, setCustomers] = useState<RecordItem[]>([])
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const [titleIds, setTitleIds] = useState<string[]>([])
+  const [scenarios, setScenarios] = useState<Scenario[]>([emptyScenario, emptyScenario])
+  const [message, setMessage] = useState('')
   const [executions, setExecutions] = useState<RecordItem[]>([])
   const [status, setStatus] = useState('Modo demonstrativo')
   const [customerId, setCustomerId] = useState(params.get('customer_id') || '')
@@ -65,9 +77,21 @@ export function AIPage() {
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
   useEffect(() => {
-    get<Paged<RecordItem>>('/customers?size=100')
-      .then((data) => setCustomers(data.items))
-      .catch(() => {})
+    setSelection(null)
+    setTitleIds([])
+    if (!customerId) return
+    let active = true
+    get<Selection>(`/customers/${encodeURIComponent(customerId)}/negotiation-titles`)
+      .then((data) => { if (active) setSelection(data) })
+      .catch((err) => { if (active) setError(err.message) })
+    return () => { active = false }
+  }, [customerId])
+  // parâmetro novo invalida o resultado anterior
+  useEffect(() => {
+    setResult(null)
+    setError('')
+  }, [path, customerId, messageType, titleIds, scenarios])
+  useEffect(() => {
     get<Paged<RecordItem>>('/ai_executions?size=20')
       .then((data) => setExecutions(data.items))
       .catch(() => {})
@@ -75,6 +99,17 @@ export function AIPage() {
       .then((data) => setStatus(data.mode))
       .catch(() => {})
   }, [result])
+  const proposing = current?.slug === 'negociacao' || (current?.slug === 'comunicacao' && messageType === 'proposta')
+  const scenarioCount = current?.slug === 'negociacao' ? 2 : 1
+  // cenário sem número de parcelas fica com a sugestão do servidor
+  const requested = scenarios
+    .slice(0, scenarioCount)
+    .filter((s) => s.installments)
+    .map((s) => ({
+      installments: Number(s.installments),
+      ...(s.discount_pct && { discount_pct: s.discount_pct }),
+      ...(s.down_payment && { down_payment: s.down_payment }),
+    }))
   const execute = async () => {
     if (!current) return
     setBusy(true)
@@ -86,7 +121,10 @@ export function AIPage() {
         question,
         message_type: messageType,
         channel,
+        receivable_ids: titleIds,
+        scenarios: proposing ? requested : [],
       })
+      setMessage(String((execution.result as AgentResult).message || ''))
       setResult(execution)
     } catch (err) {
       setError((err as Error).message)
@@ -94,7 +132,8 @@ export function AIPage() {
       setBusy(false)
     }
   }
-  const content = result ? JSON.stringify(result.result, null, 2) : ''
+  const output = result?.result as AgentResult | undefined
+  const content = output ? asText(output, message) : ''
   const copy = async () => {
     await navigator.clipboard.writeText(content)
     setCopied(true)
@@ -167,17 +206,18 @@ export function AIPage() {
           </div>
           <div className="form-grid">
             {current.slug !== 'gerencial' && (
-              <label>
-                Cliente
-                <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
-                  <option value="">Selecione...</option>
-                  {customers.map((customer) => (
-                    <option value={customer.id} key={customer.id}>
-                      {String(customer.name)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="wide">
+                {customerId ? (
+                  <div className="inline-actions">
+                    <strong>{selection?.customer.name || 'Carregando cliente…'}</strong>
+                    <button type="button" className="secondary-button" onClick={() => setCustomerId('')}>
+                      Trocar cliente
+                    </button>
+                  </div>
+                ) : (
+                  <NegotiationCustomerPicker onChoose={setCustomerId} />
+                )}
+              </div>
             )}
             {current.slug === 'gerencial' && (
               <label className="wide">
@@ -215,6 +255,56 @@ export function AIPage() {
               </>
             )}
           </div>
+          {current.slug !== 'gerencial' && current.slug !== 'analise' && selection && (
+            <>
+              <h3>Títulos (nenhum marcado = todos os disponíveis)</h3>
+              <div className="selection-list">
+                {selection.titles.map((t) => (
+                  <label key={t.id}>
+                    <input
+                      type="checkbox"
+                      disabled={Boolean(t.unavailable)}
+                      checked={titleIds.includes(t.id)}
+                      onChange={(e) =>
+                        setTitleIds(e.target.checked ? [...titleIds, t.id] : titleIds.filter((id) => id !== t.id))
+                      }
+                    />
+                    <span>
+                      {t.number} · Venc. {day(t.due_date)}
+                      {t.unavailable && ` · ${t.unavailable}`}
+                    </span>
+                    <strong>{brl(t.balance)}</strong>
+                  </label>
+                ))}
+              </div>
+            </>
+          )}
+          {proposing &&
+            scenarios.slice(0, scenarioCount).map((scenario, index) => (
+              <fieldset key={index} className="form-grid" style={{ border: '1px solid var(--border)', borderRadius: 8 }}>
+                <legend>Cenário {index + 1} (vazio = sugestão do sistema)</legend>
+                {(
+                  [
+                    ['installments', 'Parcelas'],
+                    ['discount_pct', 'Desconto (%)'],
+                    ['down_payment', 'Entrada (R$)'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key}>
+                    {label}
+                    <input
+                      type="number"
+                      min={key === 'installments' ? 1 : 0}
+                      step={key === 'installments' ? 1 : 0.01}
+                      value={scenario[key]}
+                      onChange={(e) =>
+                        setScenarios(scenarios.map((s, i) => (i === index ? { ...s, [key]: e.target.value } : s)))
+                      }
+                    />
+                  </label>
+                ))}
+              </fieldset>
+            ))}
           <button
             className="primary-button full"
             disabled={busy || (current.slug !== 'gerencial' && !customerId)}
@@ -249,7 +339,7 @@ export function AIPage() {
           {result ? (
             <>
               <div className="success-banner">Resultado demonstrativo registrado no histórico.</div>
-              <pre>{content}</pre>
+              <AgentResultView result={output!} message={message} onMessage={setMessage} />
               {copied && <span className="helper-text">Copiado para a área de transferência.</span>}
             </>
           ) : (
