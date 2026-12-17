@@ -58,14 +58,14 @@ const NotificationsPage = lazy(() =>
 )
 
 function AppContent() {
-  const path = useLocation().pathname
+  const { pathname: path, search } = useLocation()
   const { user } = useAuth()
   if (!canAccessPath(user?.role || '', path))
     return <Navigate to={homePath(user?.role || '')} replace />
   if (path.startsWith('/app/dashboard')) return <DashboardPage />
   if (path.startsWith('/app/meu-desempenho')) return <OperatorDashboardPage />
   if (path.startsWith('/app/cobrancas/fila')) return <QueuePage />
-  if (path.startsWith('/app/negociacoes')) return <FinancePage section="negotiations" />
+  if (path.startsWith('/app/negociacoes')) return <FinancePage key={path + search} section="negotiations" />
   if (path.startsWith('/app/acordos')) return <FinancePage section="agreements" />
   if (path.startsWith('/app/pagamentos')) return <FinancePage section="payments" />
   if (path.startsWith('/app/ia')) return <AIPage />

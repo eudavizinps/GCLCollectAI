@@ -59,7 +59,7 @@ def creditor_rules(creditor: dict) -> dict:
     }
 
 
-def title_rules(db: dict, tenant_id: str, customer: dict, titles: list[dict]) -> list[dict]:
+def title_creditors(db: dict, tenant_id: str, customer: dict, titles: list[dict]) -> list[dict]:
     """Regras do credor de cada título: pelo contrato e, sem ele, pela carteira."""
     contracts = {c["id"]: c for c in scoped(db, "contracts", tenant_id)}
     portfolios = {p["id"]: p for p in scoped(db, "portfolios", tenant_id)}
@@ -70,8 +70,29 @@ def title_rules(db: dict, tenant_id: str, customer: dict, titles: list[dict]) ->
         if not creditor_id:
             portfolio_id = title.get("portfolio_id") or customer.get("portfolio_id")
             creditor_id = portfolios.get(portfolio_id, {}).get("creditor_id")
-        result.append(creditor_rules(creditors.get(creditor_id, {})))
+        result.append(creditors.get(creditor_id, {}))
     return result
+
+
+def title_rules(db: dict, tenant_id: str, customer: dict, titles: list[dict]) -> list[dict]:
+    return [creditor_rules(c) for c in title_creditors(db, tenant_id, customer, titles)]
+
+
+def reserved_titles(db: dict, tenant_id: str) -> set[str]:
+    return {title_id for n in scoped(db, "negotiations", tenant_id)
+            if n["status"] in OPEN_NEGOTIATION for title_id in n["receivable_ids"]}
+
+
+def unavailable_reason(title: dict, reserved: set[str]) -> str:
+    if title.get("status") == "paid":
+        return "Quitado"
+    if title.get("status") == "disputed":
+        return "Contestado"
+    if money(title["balance"]) <= 0:
+        return "Sem saldo em aberto"
+    if title["id"] in reserved or title.get("status") == "in_agreement":
+        return "Já possui negociação ativa"
+    return ""
 
 
 def strictest(rules: list[dict]) -> dict:
@@ -116,6 +137,7 @@ def simulate(
     default_reason: str = "",
     component_discounts: dict | None = None,
     calc_date: date | None = None,
+    reserved: set[str] | None = None,
 ) -> dict:
     customer = get_scoped(db, "customers", customer_id, tenant_id)
     if not receivable_ids or len(set(receivable_ids)) != len(receivable_ids):
@@ -139,13 +161,14 @@ def simulate(
         get_scoped(db, "receivables", title_id, tenant_id)
         for title_id in receivable_ids
     ]
-    if any(
-        t["customer_id"] != customer_id
-        or t.get("status") in ("paid", "disputed")
-        or money(t["balance"]) <= 0
-        for t in titles
-    ):
-        raise HTTPException(422, "Título não elegível")
+    reservations = reserved or set()
+    for title in titles:
+        if title["customer_id"] != customer_id:
+            raise HTTPException(422, "Título não elegível")
+        reason = unavailable_reason(title, reservations)
+        if reason:
+            status = 409 if title["id"] in reservations else 422
+            raise HTTPException(status, f"Título {title.get('number') or title['id']}: {reason}")
     rules = title_rules(db, tenant_id, customer, titles)
     limits = strictest(rules)
     max_installments = int(limits["max_installments"])

@@ -1,3 +1,4 @@
+import type { PromiseDetails } from './promessas'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Handshake, PhoneCall, Play } from 'lucide-react'
@@ -33,7 +34,7 @@ export const resultLabel = (code: unknown) =>
 export const formatDuration = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 
-export type QueueItem = {
+export type QueueItem = PromiseDetails & {
   id: string
   name: string
   titles: number

@@ -1,3 +1,4 @@
+import { describePromise, type PromiseDetails } from './promessas'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, CalendarClock, Play } from 'lucide-react'
@@ -6,13 +7,12 @@ import { PageHeader } from '../../components/shared/CabecalhoPagina'
 import { get } from '../../servicos/api'
 import type { QueueItem } from './PainelAtendimento'
 
-type Scheduled = {
+type Scheduled = PromiseDetails & {
   id: string
   customer_id: string
   customer: string
   callback_at: string
   promise_date: string
-  promise_amount: string
 }
 
 const reasonLabels: Record<string, string> = {
@@ -21,9 +21,6 @@ const reasonLabels: Record<string, string> = {
   prioridade: 'Prioridade',
   acionado_hoje: 'Acionado hoje',
 }
-
-const money = (value: unknown) =>
-  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value))
 
 export function QueuePage() {
   const navigate = useNavigate()
@@ -84,7 +81,7 @@ export function QueuePage() {
               {agenda.slice(0, 8).map((item) => {
                 const scheduled = item.callback_at || item.promise_date
                 const day = scheduled.slice(0, 10)
-                const late = day < today
+                const late = item.callback_at ? day < today : item.promise_overdue
                 return (
                   <button
                     key={item.id}
@@ -111,7 +108,7 @@ export function QueuePage() {
                       <strong>{item.customer}</strong>
                       <small>
                         {item.promise_date
-                          ? `Promessa de ${money(item.promise_amount)}`
+                          ? describePromise(item)
                           : `Retorno às ${scheduled.slice(11, 16)}`}
                       </small>
                     </span>
@@ -136,7 +133,7 @@ export function QueuePage() {
                     {customer.titles} título(s) · {customer.delay_days} dias de atraso
                   </small>
                 </span>
-                {customer.reason && <span className="pill">{reasonLabels[customer.reason]}</span>}
+                {customer.reason && <span className="pill">{customer.reason === 'promessa_quebrada' ? describePromise(customer) : reasonLabels[customer.reason]}</span>}
                 <ArrowRight size={16} />
               </button>
             ))}

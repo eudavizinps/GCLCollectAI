@@ -7,10 +7,12 @@ from pydantic import BaseModel, Field
 
 from app.core.seguranca import current_user, require
 from app.core.storage import change, read
-from app.domain.permissoes import require_customer_access, require_record_access
+from app.domain.permissoes import require_customer_access, require_record_access, visible_records
 from app.domain.comum import audit, get_scoped, new_id, notify, now, scoped
 from app.domain.financial import (
-    OPEN_NEGOTIATION,
+    reserved_titles,
+    title_creditors,
+    unavailable_reason,
     break_agreement,
     money,
     set_status,
@@ -33,11 +35,37 @@ class SimulationInput(BaseModel):
     calc_date: date | None = None
 
 
+@router.get("/customers/{customer_id}/negotiation-titles")
+def negotiation_titles(customer_id: str, user: dict = Depends(current_user)):
+    db = read()
+    customer = require_customer_access(db, user, customer_id)
+    tenant_id = user["tenant_id"]
+    titles = [t for t in visible_records(db, "receivables", user) if t["customer_id"] == customer_id]
+    contracts = {c["id"]: c for c in visible_records(db, "contracts", user)}
+    reserved = reserved_titles(db, tenant_id)
+    return {
+        "customer": {"id": customer_id, "name": customer.get("name", "")},
+        "titles": [
+            {**{key: t.get(key) for key in ("id", "number", "due_date", "balance")},
+             "contract": contracts.get(t.get("contract_id"), {}).get("number"),
+             "creditor": creditor.get("name"), "unavailable": unavailable_reason(t, reserved)}
+            for t, creditor in zip(titles, title_creditors(db, tenant_id, customer, titles))
+        ],
+    }
+
+
+def simulate_selection(db: dict, user: dict, payload: SimulationInput):
+    require_customer_access(db, user, payload.customer_id)
+    visible = {t["id"] for t in visible_records(db, "receivables", user)
+               if t["customer_id"] == payload.customer_id}
+    if not visible.issuperset(payload.receivable_ids):
+        raise HTTPException(404, "Título não encontrado para este cliente")
+    return simulate(db, user["tenant_id"], reserved=reserved_titles(db, user["tenant_id"]), **payload.model_dump())
+
+
 @router.post("/negotiations/simulate")
 def simulate_api(payload: SimulationInput, user: dict = Depends(current_user)):
-    db = read()
-    require_customer_access(db, user, payload.customer_id)
-    return simulate(db, user["tenant_id"], **payload.model_dump())
+    return simulate_selection(read(), user, payload)
 
 
 @router.post("/negotiations")
@@ -46,16 +74,7 @@ def create_negotiation(
     user: dict = Depends(require("admin", "supervisor", "operator")),
 ):
     def operation(db):
-        require_customer_access(db, user, payload.customer_id)
-        result = simulate(db, user["tenant_id"], **payload.model_dump())
-        busy = {
-            title
-            for n in scoped(db, "negotiations", user["tenant_id"])
-            if n["status"] in OPEN_NEGOTIATION
-            for title in n["receivable_ids"]
-        }
-        if busy.intersection(payload.receivable_ids):
-            raise HTTPException(409, "Título já possui negociação ativa")
+        result = simulate_selection(db, user, payload)
         item = {
             "id": new_id(),
             "tenant_id": user["tenant_id"],

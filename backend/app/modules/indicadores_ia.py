@@ -5,6 +5,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
+from app.domain.promessas import BR_TZ, local_day as _local_day, reconcile_promises
 from app.core.configuracao import AI_PROVIDER
 from app.core.seguranca import current_user, require
 from app.core.storage import change, read
@@ -148,34 +149,8 @@ def dashboard(
     return overview(read(), user["tenant_id"], days, creditor_id, portfolio_id)
 
 
-# Brasil sem horário de verão desde 2019; evita depender de tzdata no Windows.
-BR_TZ = timezone(timedelta(hours=-3))
 PROMISE_WINDOW_DAYS = 30
 MAX_PERIOD_DAYS = 366
-
-
-def _local_day(iso: str) -> str:
-    return datetime.fromisoformat(iso).astimezone(BR_TZ).date().isoformat()
-
-
-def promise_status(o: dict, confirmed: list[dict], today_iso: str) -> str:
-    """Cumprida: pagamento confirmado do cliente entre a promessa e a data prometida.
-
-    Com títulos ligados à promessa, só conta o pagamento que os abateu.
-    """
-    titles = set(o.get("receivable_ids") or ())
-    kept = any(
-        p["customer_id"] == o["customer_id"]
-        and (
-            not titles
-            or not p.get("allocations")
-            or any(a["receivable_id"] in titles for a in p["allocations"])
-        )
-        and o["at"] <= p["confirmed_at"]
-        and _local_day(p["confirmed_at"]) <= o["promise_date"]
-        for p in confirmed
-    )
-    return "kept" if kept else "broken" if o["promise_date"] < today_iso else "pending"
 
 
 def operator_overview(
@@ -214,17 +189,23 @@ def operator_overview(
         per_day[day][0] += 1
         per_day[day][1] += o.get("result") == "com_contato"
 
-    confirmed = [
-        p
-        for p in scoped(db, "payments", tenant_id)
-        if p["status"] == "confirmed" and p.get("confirmed_at")
-    ]
-    window = (today - timedelta(days=PROMISE_WINDOW_DAYS)).isoformat()
-    promises = {"pending": 0, "kept": 0, "broken": 0}
+    window = (today - timedelta(days=PROMISE_WINDOW_DAYS - 1)).isoformat()
+    reconciled = reconcile_promises(scoped(db, "occurrences", tenant_id), scoped(db, "payments", tenant_id), today_iso)
+    promises = dict.fromkeys(("pending", "kept", "broken", "partial", "late", "review"), 0)
+    promise_rows = []
+    matured = kept_on_time = 0
     for o in calls:
-        if o.get("promise_date") and _local_day(o["at"]) >= window:
-            promises[promise_status(o, confirmed, today_iso)] += 1
-    promised = [money(o["promise_amount"]) for o in period_calls if o.get("promise_date")]
+        assessment = reconciled.get(o["id"])
+        if not assessment or not window <= _local_day(o["at"]) <= today_iso:
+            continue
+        status = assessment["promise_status"]
+        promises[status] += 1
+        promise_rows.append({"id": o["id"], "customer_id": o["customer_id"], "due": o["promise_date"],
+                             "amount": o.get("promise_amount"), **assessment})
+        if o["promise_date"] < today_iso and not assessment["promise_review"]:
+            matured += 1
+            kept_on_time += status == "kept"
+    promised = [o for o in period_calls if o.get("promise_date")]
 
     my_negotiations = {
         n["id"]
@@ -260,9 +241,12 @@ def operator_overview(
         "contact_rate": round(contacts / len(period_calls) * 100, 1) if period_calls else 0,
         "avg_seconds": round(sum(timed) / len(timed)) if timed else 0,
         "daily_average": round(sum(per_day[d][0] for d in days) / len(days), 1),
-        "promised": str(sum(promised, Decimal("0.00"))),
+        "promised": str(sum((money(o.get("promise_amount") or 0) for o in promised), Decimal("0.00"))),
         "promise_count": len(promised),
         "promises": promises,
+        "matured": matured, "kept_on_time": kept_on_time,
+        "promise_rows": [{**row, "customer": names.get(row["customer_id"], "")}
+                         for row in sorted(promise_rows, key=lambda row: row["due"])],
         "agreements": len(agreements),
         "agreements_total": str(agreed),
         "agreement_average": str(

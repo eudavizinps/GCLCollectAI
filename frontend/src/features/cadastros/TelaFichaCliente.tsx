@@ -11,6 +11,7 @@ import { useAuth } from '../../app/ContextoAutenticacao'
 import { qualificationLabels, stageLabels, tagSuggestions } from './classificacao'
 import { AttendancePanel } from '../cobrancas/PainelAtendimento'
 import { Timeline } from './LinhaDoTempo'
+import { Suspension, type SuspensionData } from './Suspensao'
 import { ContactList, ReferenceList, usablePhones, type Contact, type Reference } from './PainelContatos'
 
 type CustomerRecord = {
@@ -219,6 +220,13 @@ export function CustomerRecordPage({ id }: { id: string }) {
         <button className="customer-record-ai-toggle" onClick={() => setTab('overview')}><Bot size={21} /> Agente de IA <ChevronDown size={17} /></button>
       </section>
     </div>
+
+    {user?.role !== 'operator' ? (
+      <Suspension key={`susp-${id}`} customerId={id} suspension={customer.suspension as SuspensionData | undefined}
+        suspended={summary.stage === 'suspenso'} onSaved={() => setRefresh((value) => value + 1)} />
+    ) : summary.stage === 'suspenso' && (
+      <div className="warning-banner"><strong>Cobrança suspensa.</strong> Fale com o supervisor antes de acionar.</div>
+    )}
 
     {record.creditor?.payment_instructions && <div className="warning-banner">
       <strong>Instruções de pagamento:</strong> {record.creditor.payment_instructions}{' '}

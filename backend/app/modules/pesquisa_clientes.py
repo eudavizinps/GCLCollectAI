@@ -3,14 +3,15 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from app.core.seguranca import current_user
-from app.core.storage import read
-from app.domain.comum import get_scoped, scoped
+from app.core.storage import change, read
+from app.domain.comum import audit, get_scoped, is_suspended, new_id, now, scoped
 from app.domain.contacts import contacts_of
-from app.domain.permissoes import operator_portfolio_ids, visible_records
-from app.modules.indicadores_ia import BR_TZ, _local_day, promise_status
+from app.domain.permissoes import operator_portfolio_ids, operator_team_id, visible_records
+from app.domain.promessas import BR_TZ, local_day as _local_day, reconcile_promises
 
 router = APIRouter(tags=["customers"])
 PRIORITY_TAG = "prioridade"
@@ -22,7 +23,9 @@ def digits(value: str) -> str:
 
 
 def customer_stage(customer: dict, contacted: bool) -> str:
-    """Estágio gravado vence; sem ele, novo até o primeiro acionamento."""
+    """Suspensão vigente vence; depois o estágio gravado; senão, novo até o primeiro acionamento."""
+    if is_suspended(customer, datetime.now(BR_TZ).date().isoformat()):
+        return "suspenso"
     return customer.get("stage") or ("andamento" if contacted else "novo")
 
 
@@ -45,18 +48,25 @@ def build_queue(db: dict, user: dict, now: datetime) -> dict:
         if Decimal(str(title.get("balance", "0"))) > 0:
             open_titles.setdefault(title["customer_id"], []).append(title)
     last: dict[str, dict] = {}
-    last_contact: dict[str, dict] = {}
-    for o in sorted(
-        (o for o in scoped(db, "occurrences", tenant_id) if o.get("at")), key=lambda o: o["at"]
-    ):
-        last[o["customer_id"]] = o
-        if o.get("result") != "sem_contato":
-            last_contact[o["customer_id"]] = o
-    confirmed = [
-        p
-        for p in scoped(db, "payments", tenant_id)
-        if p["status"] == "confirmed" and p.get("confirmed_at")
-    ]
+    occurrences = [o for o in scoped(db, "occurrences", tenant_id) if o.get("at")]
+    reconciled = reconcile_promises(occurrences, scoped(db, "payments", tenant_id), today_iso)
+    overdue = {}
+    agenda = []
+    for o in sorted(occurrences, key=lambda o: o["at"]):
+        customer_id = o["customer_id"]
+        last[customer_id] = o
+        assessment = reconciled.get(o["id"])
+        if not assessment:
+            continue
+        if assessment["promise_overdue"]:
+            previous = overdue.get(customer_id)
+            if not previous or o["promise_date"] < previous["promise_date"]:
+                overdue[customer_id] = o
+        if (customer_id in customers and o.get("operator_id") == user["id"]
+                and assessment["promise_status"] not in ("kept", "late")):
+            agenda.append({"id": o["id"], "customer_id": customer_id, "customer": customers[customer_id]["name"],
+                           "callback_at": "", "promise_date": o["promise_date"],
+                           "promise_amount": o.get("promise_amount"), **assessment})
 
     ranked = []
     for customer_id, customer in customers.items():
@@ -64,13 +74,13 @@ def build_queue(db: dict, user: dict, now: datetime) -> dict:
         tags = customer.get("tags", [])
         if (
             not titles
-            or customer.get("stage") in ("suspenso", "finalizado")
+            or customer_stage(customer, False) in ("suspenso", "finalizado")
             or DO_NOT_CALL_TAG in tags
             or (user["role"] == "operator" and customer.get("operator_id") not in (None, "", user["id"]))
         ):
             continue
         latest = last.get(customer_id)
-        contact = last_contact.get(customer_id, {})
+        missed = overdue.get(customer_id)
         callback = str((latest or {}).get("callback_at", ""))[:16]
         called_today = bool(latest) and _local_day(latest["at"]) == today_iso
         due_dates = [date.fromisoformat(t["due_date"]) for t in titles if t.get("due_date")]
@@ -79,30 +89,27 @@ def build_queue(db: dict, user: dict, now: datetime) -> dict:
             rank, order, reason = 0, callback, "retorno"
         elif called_today:
             rank, order, reason = 4, latest["at"], "acionado_hoje"
-        elif contact.get("promise_date") and promise_status(contact, confirmed, today_iso) == "broken":
-            rank, order, reason = 1, contact["promise_date"], "promessa_quebrada"
+        elif missed:
+            rank, order, reason = 1, missed["promise_date"], "promessa_quebrada"
         elif PRIORITY_TAG in tags:
             rank, order, reason = 2, "", "prioridade"
         else:
             rank, order, reason = 3, "", ""
         item = {"id": customer_id, "name": customer.get("name", ""), "titles": len(titles),
                 "delay_days": delay, "reason": reason}
+        if missed:
+            item.update(reconciled[missed["id"]])
         ranked.append(((rank, order, -delay, item["name"]), item))
 
-    agenda = [
-        {
-            "id": o["id"],
-            "customer_id": i,
-            "customer": customers[i].get("name", ""),
-            "callback_at": o.get("callback_at", ""),
-            "promise_date": o.get("promise_date", ""),
-            "promise_amount": o.get("promise_amount", ""),
-        }
-        for i, o in last.items()
-        if i in customers
-        and o.get("operator_id") == user["id"]
-        and (o.get("callback_at") or o.get("promise_date"))
-    ]
+    scheduled = {item["id"]: item for item in agenda}
+    for customer_id, o in last.items():
+        if customer_id not in customers or o.get("operator_id") != user["id"] or not o.get("callback_at"):
+            continue
+        if o["id"] in scheduled:
+            scheduled[o["id"]]["callback_at"] = o["callback_at"]
+        else:
+            agenda.append({"id": o["id"], "customer_id": customer_id, "customer": customers[customer_id]["name"],
+                           "callback_at": o["callback_at"], "promise_date": "", "promise_amount": None})
     agenda.sort(key=lambda a: a["callback_at"] or a["promise_date"])
     return {"items": [item for _, item in sorted(ranked, key=lambda r: r[0])], "agenda": agenda}
 
@@ -147,13 +154,8 @@ def customer_record(customer_id: str, user: dict = Depends(current_user)):
         "overdue" if due_date and due_date < today else
         "due_today" if due_date == today else "collection"
     )
-    confirmed = [p for p in related["payments"] if p.get("status") == "confirmed" and p.get("confirmed_at")]
-    today_br = datetime.now(BR_TZ).date().isoformat()
-    related["occurrences"] = [
-        {**o, "promise_status": promise_status(o, confirmed, today_br)}
-        if o.get("promise_date") and o.get("at") else o
-        for o in related["occurrences"]
-    ]
+    assessments = reconcile_promises(related["occurrences"], related["payments"], datetime.now(BR_TZ).date().isoformat())
+    related["occurrences"] = [{**o, **assessments.get(o["id"], {})} for o in related["occurrences"]]
     for resource in ("contracts", "receivables", "agreements", "payments", "occurrences"):
         related[resource].sort(key=lambda item: item.get("at", item.get("created_at", "")), reverse=True)
     return {
@@ -199,6 +201,12 @@ def search_customers(
     amount_to: Decimal | None = Query(None, ge=0),
     delay_from: int | None = Query(None, ge=0),
     delay_to: int | None = Query(None, ge=0),
+    operator_id: str = "",  # "none" = sem operador
+    team_id: str = "",
+    callback: str = Query("", pattern="^(|sim|atrasado|nao)$"),
+    promise: str = Query("", pattern="^(|pending|kept|broken|partial|late|review|overdue|none)$"),
+    idle_days: int | None = Query(None, ge=0),
+    called_today: str = Query("", pattern="^(|sim|nao)$"),
     sort: str = Query("due_asc", pattern="^(due_asc|due_desc|name|amount_desc|delay_desc)$"),
     page: int = Query(1, ge=1),
     size: int = Query(10, ge=1, le=100),
@@ -212,7 +220,21 @@ def search_customers(
     contracts = scoped(db, "contracts", tenant_id)
     receivables = scoped(db, "receivables", tenant_id)
     agreements = scoped(db, "agreements", tenant_id)
-    contacted = {item.get("customer_id") for item in scoped(db, "occurrences", tenant_id)}
+    occurrences = scoped(db, "occurrences", tenant_id)
+    contacted = {item.get("customer_id") for item in occurrences}
+    last: dict[str, dict] = {}
+    now_br = datetime.now(BR_TZ).replace(tzinfo=None)
+    assessments = reconcile_promises(occurrences, scoped(db, "payments", tenant_id), now_br.date().isoformat()) if promise else {}
+    matching_customers = set()
+    with_promises = set()
+    for o in sorted((o for o in occurrences if o.get("at")), key=lambda o: o["at"]):
+        last[o["customer_id"]] = o
+        assessment = assessments.get(o["id"])
+        if assessment:
+            with_promises.add(o["customer_id"])
+            if (assessment["promise_status"] == promise or (promise == "review" and assessment["promise_review"])
+                    or (promise == "overdue" and assessment["promise_overdue"])):
+                matching_customers.add(o["customer_id"])
     manageable_portfolios = operator_portfolio_ids(db, user) if user["role"] == "operator" else None
     today = date.today()
     results = []
@@ -228,9 +250,8 @@ def search_customers(
         amount = sum((Decimal(str(item.get("balance", "0"))) for item in open_titles), Decimal("0"))
         delay = max((today - due_date).days, 0) if due_date else 0
         customer_agreements = [item for item in agreements if item.get("customer_id") == customer["id"]]
-        agreement = "active" if any(item.get("status") == "active" for item in customer_agreements) else (
-            "paid" if any(item.get("status") == "paid" for item in customer_agreements) else "none"
-        )
+        found = {item.get("status") for item in customer_agreements}
+        agreement = next((s for s in ("active", "broken", "paid") if s in found), "none")
         status = (
             "agreement" if agreement == "active" else
             "paid" if not open_titles else
@@ -286,6 +307,32 @@ def search_customers(
         if delay_to is not None and delay > delay_to:
             continue
 
+        assigned = customer.get("operator_id") or "none"
+        if operator_id and assigned != operator_id:
+            continue
+        if team_id and portfolio.get("team_id") != team_id:
+            continue
+        latest = last.get(customer["id"])
+        scheduled = str((latest or {}).get("callback_at", ""))[:16]
+        if callback == "sim" and not scheduled:
+            continue
+        if callback == "nao" and scheduled:
+            continue
+        if callback == "atrasado" and not (scheduled and scheduled < now_br.isoformat(timespec="minutes")):
+            continue
+        if promise == "none" and customer["id"] in with_promises:
+            continue
+        if promise and promise != "none" and customer["id"] not in matching_customers:
+            continue
+        idle = (
+            (now_br.date() - date.fromisoformat(_local_day(latest["at"]))).days if latest else None
+        )
+        # nunca acionado conta como parado há qualquer tempo
+        if idle_days is not None and idle is not None and idle < idle_days:
+            continue
+        if called_today and (idle == 0) != (called_today == "sim"):
+            continue
+
         results.append({
             "id": customer["id"],
             "name": customer.get("name", ""),
@@ -326,8 +373,81 @@ def search_customers(
             key=lambda item: item["name"].casefold(),
         ),
         "tags": sorted({t for c in customers for t in c.get("tags", [])}),
+        "teams": [{"id": t["id"], "name": t.get("name", "")} for t in scoped(db, "teams", tenant_id)],
+        "operators": sorted(
+            [
+                {"id": u["id"], "name": u.get("name", ""), "team_id": operator_team_id(db, u)}
+                for u in db.get("users", [])
+                if u["tenant_id"] == tenant_id and u["role"] == "operator" and u.get("active", True)
+            ],
+            key=lambda item: item["name"].casefold(),
+        ),
         "portfolios": sorted(
-            [{"id": item["id"], "name": item.get("name", "")} for item in portfolios.values()],
+            [
+                {"id": item["id"], "name": item.get("name", ""), "team_id": item.get("team_id")}
+                for item in portfolios.values()
+            ],
             key=lambda item: item["name"].casefold(),
         ),
     }
+
+
+class SavedFilterInput(BaseModel):
+    name: str = Field(max_length=60)
+    filters: dict[str, str] = Field(max_length=40)
+    public: bool = False
+
+
+def _can_delete(item: dict, user: dict) -> bool:
+    return item["user_id"] == user["id"] or (item["public"] and user["role"] != "operator")
+
+
+@router.get("/saved-filters")
+def saved_filters(user: dict = Depends(current_user)):
+    return [
+        {"id": f["id"], "name": f["name"], "filters": f["filters"], "public": f["public"],
+         "can_delete": _can_delete(f, user)}
+        for f in sorted(
+            scoped(read(), "saved_filters", user["tenant_id"]), key=lambda f: f["name"].casefold()
+        )
+        if f["public"] or f["user_id"] == user["id"]
+    ]
+
+
+@router.post("/saved-filters")
+def save_filter(payload: SavedFilterInput, user: dict = Depends(current_user)):
+    name = " ".join(payload.name.split())
+    if not name or any(len(value) > 100 for value in payload.filters.values()):
+        raise HTTPException(422, "Filtro inválido")
+    if payload.public and user["role"] == "operator":
+        raise HTTPException(403, "Somente supervisor publica filtros")
+
+    def operation(db):
+        # o mesmo nome do mesmo usuário substitui o filtro anterior
+        item = next(
+            (f for f in scoped(db, "saved_filters", user["tenant_id"])
+             if f["user_id"] == user["id"] and f["name"].casefold() == name.casefold()),
+            None,
+        )
+        if not item:
+            item = {"id": new_id(), "tenant_id": user["tenant_id"], "user_id": user["id"],
+                    "created_at": now()}
+            db["records"].setdefault("saved_filters", []).append(item)
+        item.update(name=name, filters=payload.filters, public=payload.public)
+        audit(db, user, "save", "saved_filters", item["id"])
+        return {"id": item["id"]}
+
+    return change(operation)
+
+
+@router.post("/saved-filters/{item_id}/delete")
+def delete_filter(item_id: str, user: dict = Depends(current_user)):
+    def operation(db):
+        item = get_scoped(db, "saved_filters", item_id, user["tenant_id"])
+        if not _can_delete(item, user):
+            raise HTTPException(404, "Registro não encontrado")
+        db["records"]["saved_filters"].remove(item)
+        audit(db, user, "delete", "saved_filters", item_id)
+        return {"deleted": True}
+
+    return change(operation)

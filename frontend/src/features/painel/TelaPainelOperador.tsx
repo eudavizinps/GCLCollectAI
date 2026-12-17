@@ -1,3 +1,4 @@
+import { describePromise, promiseLabels, type PromiseDetails } from '../cobrancas/promessas'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BadgeCheck, Clock, HandCoins, PhoneCall, RefreshCw } from 'lucide-react'
@@ -15,7 +16,10 @@ type OperatorOverview = {
   daily_average: number
   promised: string
   promise_count: number
-  promises: { pending: number; kept: number; broken: number }
+  promises: Record<string, number>
+  matured: number
+  kept_on_time: number
+  promise_rows: (PromiseDetails & { id: string; customer_id: string; customer: string; due: string })[]
   agreements: number
   agreements_total: string
   agreement_average: string
@@ -36,7 +40,7 @@ type OperatorOverview = {
 const brl = (value: string) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value))
 
-type Agenda = {
+type Agenda = PromiseDetails & {
   id: string
   customer_id: string
   customer: string
@@ -194,19 +198,19 @@ export function OperatorDashboardPage() {
                 </div>
               </div>
               <div className="summary-metrics" style={{ flexDirection: 'column', gap: 14 }}>
-                <div>
-                  <span>Cumpridas</span>
-                  <strong style={{ color: 'var(--ok-fg)' }}>{data.promises.kept}</strong>
-                </div>
-                <div>
-                  <span>Pendentes</span>
-                  <strong>{data.promises.pending}</strong>
-                </div>
-                <div>
-                  <span>Quebradas</span>
-                  <strong style={{ color: 'var(--bad-fg)' }}>{data.promises.broken}</strong>
-                </div>
+                {Object.entries(data.promises).map(([status, count]) => (
+                  <div key={status}><span>{promiseLabels[status]}</span><strong>{count}</strong></div>
+                ))}
               </div>
+              <p>Cumprimento no prazo: {data.matured ? `${Math.round(100 * data.kept_on_time / data.matured)}%` : '—'}
+                {' '}({data.kept_on_time} de {data.matured} com prazo encerrado e sem revisão pendente).</p>
+              <details>
+                <summary>Conferir promessas ({data.promise_rows.length})</summary>
+                {data.promise_rows.map((row) => <p key={row.id}>
+                  <Link to={`/app/clientes/${row.customer_id}`}>{row.customer}</Link>
+                  {' · '}{shortDay(row.due)} · {describePromise(row)}
+                </p>)}
+              </details>
               <Link className="secondary-button" to="/app/cobrancas/fila">
                 Ir para a fila
               </Link>
@@ -251,7 +255,7 @@ export function OperatorDashboardPage() {
               agenda.map((item) => {
                 const late = item.callback_at
                   ? new Date(item.callback_at) < new Date()
-                  : item.promise_date < iso(new Date())
+                  : item.promise_overdue
                 return (
                   <div className="timeline-item" key={item.id}>
                     <span>
@@ -264,7 +268,7 @@ export function OperatorDashboardPage() {
                     </span>
                     <strong>
                       <Link to={`/app/clientes/${item.customer_id}`}>{item.customer}</Link> ·{' '}
-                      {late ? 'Atrasado' : 'Futuro'}
+                      {item.promise_status ? describePromise(item) : late ? 'Atrasado' : 'Agendado'}
                     </strong>
                   </div>
                 )
