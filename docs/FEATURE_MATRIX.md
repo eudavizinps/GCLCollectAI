@@ -63,6 +63,7 @@ O perfil `superadmin` permanece no código legado, mas não pode iniciar sessão
 | Contraproposta, histórico, impressão da proposta, vencimento e pagamento por parcela | Implementado | `backend/app/modules/financeiro.py` e `frontend/src/features/financeiro/PropostaAcordo.tsx` |
 | Painel do operador por período, acordos e agendamentos; busca e categorias nas notificações | Implementado | `frontend/src/features/painel/TelaPainelOperador.tsx` |
 | Comissão do operador | Pendente, falta a regra de cálculo | — |
+| Filtros avançados e salvos no servidor, suspensão com prazo e distribuição de carteira | Implementado | `frontend/src/features/cadastros/Distribuicao.tsx` e `backend/app/modules/cadastros.py` |
 | Recuperação de senha por e-mail | Indisponível, sinalizado na interface | — |
 | Provedor LLM real, bots e integrações externas | Pendente | — |
 | PostgreSQL e migrações | Pendente | — |

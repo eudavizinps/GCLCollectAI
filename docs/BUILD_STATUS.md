@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Pesquisa e distribuição — 17/12/2026
+
+A pesquisa ganhou filtros por equipe, operador, retorno agendado, situação da promessa, acordo quebrado, acionado hoje e dias sem acionamento. Os filtros salvos passaram para o servidor, com opção de compartilhar (admin e supervisor); os que estavam no navegador sobem na primeira abertura. A suspensão de cobrança tem motivo e prazo, tira o cliente da fila e vence sozinha. O supervisor distribui os clientes com saldo de uma carteira entre operadores da equipe, vê antes e depois e pode priorizar na fila.
+
+Verificação: `python -m unittest tests.test_distribuicao tests.test_painel_operador tests.test_proposta tests.test_contatos tests.test_regras_credor tests.test_fila tests.test_encargos_quebra` em `backend/` passou (39 testes) e `npm run build` em `frontend/` passou. Conferidos pela API local, inclusive permissões, e no navegador como admin: reativação, prévia da distribuição e migração dos filtros. A demonstração tem um só Operador, então o equilíbrio entre vários foi conferido apenas em teste. Os dados de teste foram restaurados.
+
 ## Painel por período e notificações — 17/12/2026
 
 "Meu desempenho" ganhou seletor de período (hoje, ontem, semana, mês, personalizado), gráfico de acordos por hora (um dia) ou por dia, médias por valor e por dia e a lista de agendamentos. O quadro de situação das promessas continua nos últimos 30 dias. As notificações ganharam busca, ordenação e categorias, deduzidas do destino de cada aviso. A comissão não foi feita: falta a regra de cálculo.

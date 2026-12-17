@@ -12,6 +12,12 @@ def new_id() -> str:
     return str(uuid4())
 
 
+def is_suspended(customer: dict, today_iso: str) -> bool:
+    """Suspensão sem prazo vale até reativar; com prazo, vence sozinha."""
+    suspension = customer.get("suspension")
+    return bool(suspension) and (not suspension.get("until") or suspension["until"] >= today_iso)
+
+
 def scoped(db: dict, resource: str, tenant_id: str) -> list[dict]:
     return [
         item

@@ -9,7 +9,15 @@ from pydantic import BaseModel, Field
 
 from app.core.seguranca import current_user, require
 from app.core.storage import change, read
-from app.domain.comum import audit, get_scoped, new_id, notify, now, scoped
+from app.domain.comum import (
+    audit,
+    get_scoped,
+    is_suspended,
+    new_id,
+    notify,
+    now,
+    scoped,
+)
 from app.domain.contacts import (
     apply_primary,
     check_call_phone,
@@ -597,6 +605,144 @@ def batch_customers(payload: BatchInput, user: dict = Depends(require("admin", "
         return {"updated": len(customers)}
 
     return change(operation)
+
+
+SUSPENSION_REASONS = (
+    "acao_judicial", "nao_localizado", "juridico", "em_pesquisa", "entrega_amigavel",
+    "sem_interesse", "solicitado_credor", "suspeita_fraude", "outro",
+)
+
+
+class SuspendInput(BaseModel):
+    reason: str
+    until: date | None = None
+    note: str = Field("", max_length=500)
+
+
+@router.post("/customers/{item_id}/suspend")
+def suspend_customer(
+    item_id: str, payload: SuspendInput, user: dict = Depends(require("admin", "supervisor"))
+):
+    if payload.reason not in SUSPENSION_REASONS:
+        raise HTTPException(422, "Motivo de suspensão inválido")
+    if payload.until and payload.until < date.today():
+        raise HTTPException(422, "O prazo não pode estar no passado")
+
+    def operation(db):
+        customer = get_scoped(db, "customers", item_id, user["tenant_id"])
+        customer["suspension"] = {
+            "reason": payload.reason,
+            "until": payload.until.isoformat() if payload.until else "",
+            "note": payload.note.strip(),
+            "at": now(),
+            "by": user["name"],
+        }
+        customer["updated_at"] = now()
+        audit(db, user, "suspend", "customers", item_id, payload.reason)
+        return customer
+
+    return change(operation)
+
+
+@router.post("/customers/{item_id}/reactivate")
+def reactivate_customer(item_id: str, user: dict = Depends(require("admin", "supervisor"))):
+    def operation(db):
+        customer = get_scoped(db, "customers", item_id, user["tenant_id"])
+        if not customer.pop("suspension", None) and customer.get("stage") != "suspenso":
+            raise HTTPException(409, "Cliente não está suspenso")
+        if customer.get("stage") == "suspenso":
+            customer["stage"] = ""
+        customer["updated_at"] = now()
+        audit(db, user, "reactivate", "customers", item_id)
+        return customer
+
+    return change(operation)
+
+
+class DistributeInput(BaseModel):
+    portfolio_id: str
+    operator_ids: list[str] = Field(min_length=1, max_length=50)
+    only_unassigned: bool = False
+    prioritize: bool = False
+    apply: bool = False
+
+
+def _distribution(db: dict, tenant_id: str, payload: DistributeInput) -> tuple[list, list]:
+    """Maiores saldos primeiro, sempre para quem tem menos clientes (empate: menor valor)."""
+    balances: dict[str, Decimal] = {}
+    for title in scoped(db, "receivables", tenant_id):
+        balance = Decimal(str(title.get("balance", "0")))
+        if balance > 0:
+            balances[title["customer_id"]] = balances.get(title["customer_id"], Decimal("0")) + balance
+    names = {u["id"]: u.get("name", "") for u in db["users"] if u["tenant_id"] == tenant_id}
+    today_iso = date.today().isoformat()
+    customers = [c for c in scoped(db, "customers", tenant_id) if c["id"] in balances]
+    pool = sorted(
+        (
+            c for c in customers
+            if c.get("portfolio_id") == payload.portfolio_id
+            and not is_suspended(c, today_iso)
+            and c.get("stage") not in ("suspenso", "finalizado")
+            and not (payload.only_unassigned and c.get("operator_id"))
+        ),
+        key=lambda c: (-balances[c["id"]], c["id"]),
+    )
+    moving = {c["id"] for c in pool}
+    rows = {}
+    for operator_id in dict.fromkeys(payload.operator_ids):
+        current = [c for c in customers if c.get("operator_id") == operator_id]
+        kept = [c for c in current if c["id"] not in moving]
+        rows[operator_id] = {
+            "id": operator_id,
+            "name": names.get(operator_id, ""),
+            "before_count": len(current),
+            "before_amount": sum((balances[c["id"]] for c in current), Decimal("0")),
+            "after_count": len(kept),
+            "after_amount": sum((balances[c["id"]] for c in kept), Decimal("0")),
+        }
+    plan = []
+    for customer in pool:
+        row = min(rows.values(), key=lambda r: (r["after_count"], r["after_amount"], r["id"]))
+        row["after_count"] += 1
+        row["after_amount"] += balances[customer["id"]]
+        plan.append((customer, row["id"]))
+    return list(rows.values()), plan
+
+
+@router.post("/customers/distribute")
+def distribute_customers(
+    payload: DistributeInput, user: dict = Depends(require("admin", "supervisor"))
+):
+    def operation(db):
+        portfolio = get_scoped(db, "portfolios", payload.portfolio_id, user["tenant_id"])
+        # a prévia recusa o mesmo que a aplicação recusaria
+        allowed = {
+            u["id"] for u in db["users"]
+            if u["tenant_id"] == user["tenant_id"] and u["role"] == "operator"
+            and u.get("active", True) and portfolio.get("team_id")
+            and operator_team_id(db, u) == portfolio["team_id"]
+        }
+        if not allowed.issuperset(payload.operator_ids):
+            raise HTTPException(422, "Operador fora da equipe da carteira")
+        rows, plan = _distribution(db, user["tenant_id"], payload)
+        if payload.apply:
+            for customer, operator_id in plan:
+                _assign_operator(db, user, customer, operator_id, "distribute")
+                tags = customer.get("tags", [])
+                if payload.prioritize and "prioridade" not in tags and len(tags) < MAX_TAGS:
+                    customer["tags"] = [*tags, "prioridade"]
+        return {
+            "customers": len(plan),
+            "applied": payload.apply,
+            "operators": [
+                {**r, "before_amount": str(r["before_amount"]), "after_amount": str(r["after_amount"])}
+                for r in rows
+            ],
+        }
+
+    if payload.apply:
+        return change(operation)
+    return operation(read())
 
 
 class ClaimInput(BaseModel):

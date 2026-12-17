@@ -3,13 +3,14 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from app.core.seguranca import current_user
-from app.core.storage import read
-from app.domain.comum import get_scoped, scoped
+from app.core.storage import change, read
+from app.domain.comum import audit, get_scoped, is_suspended, new_id, now, scoped
 from app.domain.contacts import contacts_of
-from app.domain.permissoes import operator_portfolio_ids, visible_records
+from app.domain.permissoes import operator_portfolio_ids, operator_team_id, visible_records
 from app.modules.indicadores_ia import BR_TZ, _local_day, promise_status
 
 router = APIRouter(tags=["customers"])
@@ -22,7 +23,9 @@ def digits(value: str) -> str:
 
 
 def customer_stage(customer: dict, contacted: bool) -> str:
-    """Estágio gravado vence; sem ele, novo até o primeiro acionamento."""
+    """Suspensão vigente vence; depois o estágio gravado; senão, novo até o primeiro acionamento."""
+    if is_suspended(customer, datetime.now(BR_TZ).date().isoformat()):
+        return "suspenso"
     return customer.get("stage") or ("andamento" if contacted else "novo")
 
 
@@ -64,7 +67,7 @@ def build_queue(db: dict, user: dict, now: datetime) -> dict:
         tags = customer.get("tags", [])
         if (
             not titles
-            or customer.get("stage") in ("suspenso", "finalizado")
+            or customer_stage(customer, False) in ("suspenso", "finalizado")
             or DO_NOT_CALL_TAG in tags
             or (user["role"] == "operator" and customer.get("operator_id") not in (None, "", user["id"]))
         ):
@@ -199,6 +202,12 @@ def search_customers(
     amount_to: Decimal | None = Query(None, ge=0),
     delay_from: int | None = Query(None, ge=0),
     delay_to: int | None = Query(None, ge=0),
+    operator_id: str = "",  # "none" = sem operador
+    team_id: str = "",
+    callback: str = Query("", pattern="^(|sim|atrasado|nao)$"),
+    promise: str = Query("", pattern="^(|pending|kept|broken|none)$"),
+    idle_days: int | None = Query(None, ge=0),
+    called_today: str = Query("", pattern="^(|sim|nao)$"),
     sort: str = Query("due_asc", pattern="^(due_asc|due_desc|name|amount_desc|delay_desc)$"),
     page: int = Query(1, ge=1),
     size: int = Query(10, ge=1, le=100),
@@ -212,7 +221,19 @@ def search_customers(
     contracts = scoped(db, "contracts", tenant_id)
     receivables = scoped(db, "receivables", tenant_id)
     agreements = scoped(db, "agreements", tenant_id)
-    contacted = {item.get("customer_id") for item in scoped(db, "occurrences", tenant_id)}
+    occurrences = scoped(db, "occurrences", tenant_id)
+    contacted = {item.get("customer_id") for item in occurrences}
+    last: dict[str, dict] = {}
+    last_promise: dict[str, dict] = {}
+    for o in sorted((o for o in occurrences if o.get("at")), key=lambda o: o["at"]):
+        last[o["customer_id"]] = o
+        if o.get("promise_date"):
+            last_promise[o["customer_id"]] = o
+    confirmed = [
+        p for p in scoped(db, "payments", tenant_id)
+        if p["status"] == "confirmed" and p.get("confirmed_at")
+    ]
+    now_br = datetime.now(BR_TZ).replace(tzinfo=None)
     manageable_portfolios = operator_portfolio_ids(db, user) if user["role"] == "operator" else None
     today = date.today()
     results = []
@@ -228,9 +249,8 @@ def search_customers(
         amount = sum((Decimal(str(item.get("balance", "0"))) for item in open_titles), Decimal("0"))
         delay = max((today - due_date).days, 0) if due_date else 0
         customer_agreements = [item for item in agreements if item.get("customer_id") == customer["id"]]
-        agreement = "active" if any(item.get("status") == "active" for item in customer_agreements) else (
-            "paid" if any(item.get("status") == "paid" for item in customer_agreements) else "none"
-        )
+        found = {item.get("status") for item in customer_agreements}
+        agreement = next((s for s in ("active", "broken", "paid") if s in found), "none")
         status = (
             "agreement" if agreement == "active" else
             "paid" if not open_titles else
@@ -286,6 +306,33 @@ def search_customers(
         if delay_to is not None and delay > delay_to:
             continue
 
+        assigned = customer.get("operator_id") or "none"
+        if operator_id and assigned != operator_id:
+            continue
+        if team_id and portfolio.get("team_id") != team_id:
+            continue
+        latest = last.get(customer["id"])
+        scheduled = str((latest or {}).get("callback_at", ""))[:16]
+        if callback == "sim" and not scheduled:
+            continue
+        if callback == "nao" and scheduled:
+            continue
+        if callback == "atrasado" and not (scheduled and scheduled < now_br.isoformat(timespec="minutes")):
+            continue
+        if promise:
+            made = last_promise.get(customer["id"])
+            situation = promise_status(made, confirmed, now_br.date().isoformat()) if made else "none"
+            if situation != promise:
+                continue
+        idle = (
+            (now_br.date() - date.fromisoformat(_local_day(latest["at"]))).days if latest else None
+        )
+        # nunca acionado conta como parado há qualquer tempo
+        if idle_days is not None and idle is not None and idle < idle_days:
+            continue
+        if called_today and (idle == 0) != (called_today == "sim"):
+            continue
+
         results.append({
             "id": customer["id"],
             "name": customer.get("name", ""),
@@ -326,8 +373,81 @@ def search_customers(
             key=lambda item: item["name"].casefold(),
         ),
         "tags": sorted({t for c in customers for t in c.get("tags", [])}),
+        "teams": [{"id": t["id"], "name": t.get("name", "")} for t in scoped(db, "teams", tenant_id)],
+        "operators": sorted(
+            [
+                {"id": u["id"], "name": u.get("name", ""), "team_id": operator_team_id(db, u)}
+                for u in db.get("users", [])
+                if u["tenant_id"] == tenant_id and u["role"] == "operator" and u.get("active", True)
+            ],
+            key=lambda item: item["name"].casefold(),
+        ),
         "portfolios": sorted(
-            [{"id": item["id"], "name": item.get("name", "")} for item in portfolios.values()],
+            [
+                {"id": item["id"], "name": item.get("name", ""), "team_id": item.get("team_id")}
+                for item in portfolios.values()
+            ],
             key=lambda item: item["name"].casefold(),
         ),
     }
+
+
+class SavedFilterInput(BaseModel):
+    name: str = Field(max_length=60)
+    filters: dict[str, str] = Field(max_length=40)
+    public: bool = False
+
+
+def _can_delete(item: dict, user: dict) -> bool:
+    return item["user_id"] == user["id"] or (item["public"] and user["role"] != "operator")
+
+
+@router.get("/saved-filters")
+def saved_filters(user: dict = Depends(current_user)):
+    return [
+        {"id": f["id"], "name": f["name"], "filters": f["filters"], "public": f["public"],
+         "can_delete": _can_delete(f, user)}
+        for f in sorted(
+            scoped(read(), "saved_filters", user["tenant_id"]), key=lambda f: f["name"].casefold()
+        )
+        if f["public"] or f["user_id"] == user["id"]
+    ]
+
+
+@router.post("/saved-filters")
+def save_filter(payload: SavedFilterInput, user: dict = Depends(current_user)):
+    name = " ".join(payload.name.split())
+    if not name or any(len(value) > 100 for value in payload.filters.values()):
+        raise HTTPException(422, "Filtro inválido")
+    if payload.public and user["role"] == "operator":
+        raise HTTPException(403, "Somente supervisor publica filtros")
+
+    def operation(db):
+        # o mesmo nome do mesmo usuário substitui o filtro anterior
+        item = next(
+            (f for f in scoped(db, "saved_filters", user["tenant_id"])
+             if f["user_id"] == user["id"] and f["name"].casefold() == name.casefold()),
+            None,
+        )
+        if not item:
+            item = {"id": new_id(), "tenant_id": user["tenant_id"], "user_id": user["id"],
+                    "created_at": now()}
+            db["records"].setdefault("saved_filters", []).append(item)
+        item.update(name=name, filters=payload.filters, public=payload.public)
+        audit(db, user, "save", "saved_filters", item["id"])
+        return {"id": item["id"]}
+
+    return change(operation)
+
+
+@router.post("/saved-filters/{item_id}/delete")
+def delete_filter(item_id: str, user: dict = Depends(current_user)):
+    def operation(db):
+        item = get_scoped(db, "saved_filters", item_id, user["tenant_id"])
+        if not _can_delete(item, user):
+            raise HTTPException(404, "Registro não encontrado")
+        db["records"]["saved_filters"].remove(item)
+        audit(db, user, "delete", "saved_filters", item_id)
+        return {"deleted": True}
+
+    return change(operation)

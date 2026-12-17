@@ -8,6 +8,7 @@ import {
 import { get, post, type Paged, type User } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
 import { qualificationLabels, stageLabels, tagSuggestions } from './classificacao'
+import { Distribution } from './Distribuicao'
 
 type Filters = {
   q: string
@@ -16,6 +17,11 @@ type Filters = {
   stage: string; qualification: string; tag: string
   due_from: string; due_to: string; amount_from: string; amount_to: string
   delay_from: string; delay_to: string
+  operator_id: string; team_id: string; callback: string; promise: string
+  idle_days: string; called_today: string
+}
+type SavedFilter = {
+  id: string; name: string; filters: Partial<Filters>; public: boolean; can_delete: boolean
 }
 
 type CustomerResult = {
@@ -25,8 +31,10 @@ type CustomerResult = {
   stage: string; qualification: string; tags: string[]
   can_manage: boolean
 }
-type Option = { id: string; name: string }
-type SearchResponse = Paged<CustomerResult> & { creditors: Option[]; portfolios: Option[]; tags: string[] }
+type Option = { id: string; name: string; team_id?: string }
+type SearchResponse = Paged<CustomerResult> & { creditors: Option[]; portfolios: Option[]; tags: string[]
+  teams: Option[]; operators: Option[]
+}
 
 const emptyFilters: Filters = {
   q: '',
@@ -34,6 +42,7 @@ const emptyFilters: Filters = {
   collection_status: '', agreement_status: '', stage: '', qualification: '', tag: '',
   due_from: '', due_to: '',
   amount_from: '', amount_to: '', delay_from: '', delay_to: '',
+  operator_id: '', team_id: '', callback: '', promise: '', idle_days: '', called_today: '',
 }
 
 const statuses: Record<string, string> = {
@@ -134,12 +143,10 @@ export function CustomerSearchPage() {
   const [sort, setSort] = useState('due_asc')
   const [selected, setSelected] = useState<string[]>([])
   const { user } = useAuth()
-  // shortcut: filtros salvos ficam no navegador; mover para a API se precisarem acompanhar o usuário entre dispositivos.
-  const savedKey = `collectai-filtros-${user?.id}`
-  const [saved, setSaved] = useState<Record<string, Filters>>(() =>
-    JSON.parse(localStorage.getItem(savedKey) || '{}'),
-  )
-  const [savedName, setSavedName] = useState('')
+  const [saved, setSaved] = useState<SavedFilter[]>([])
+  const [savedId, setSavedId] = useState('')
+  const [teams, setTeams] = useState<Option[]>([])
+  const [allOperators, setAllOperators] = useState<Option[]>([])
   const [batchAction, setBatchAction] = useState('stage')
   const [batchValue, setBatchValue] = useState('')
   const [operators, setOperators] = useState<User[]>([])
@@ -166,9 +173,31 @@ export function CustomerSearchPage() {
         setCreditors(data.creditors)
         setPortfolios(data.portfolios)
         setTagOptions(data.tags)
+        setTeams(data.teams)
+        setAllOperators(data.operators)
       })
       .catch((reason) => setError((reason as Error).message))
   }, [])
+
+  const loadSaved = () => get<SavedFilter[]>('/saved-filters').then(setSaved)
+
+  useEffect(() => {
+    if (!user?.id) return
+    // filtros antigos ficavam no navegador: sobem para o servidor uma única vez
+    const key = `collectai-filtros-${user.id}`
+    const local: Record<string, Filters> = JSON.parse(localStorage.getItem(key) || '{}')
+    Promise.all(
+      Object.entries(local).map(([name, filters]) =>
+        post('/saved-filters', {
+          name,
+          filters: Object.fromEntries(Object.entries(filters).filter(([, value]) => value)),
+        }),
+      ),
+    )
+      .then(() => localStorage.removeItem(key))
+      .then(loadSaved)
+      .catch((reason) => setError((reason as Error).message))
+  }, [user?.id])
 
   useEffect(() => {
     if (!hasSearched || !hasCriteria(applied)) {
@@ -222,29 +251,43 @@ export function CustomerSearchPage() {
     setError('')
     setPage(1)
   }
-  const storeSaved = (next: Record<string, Filters>) => {
-    setSaved(next)
-    localStorage.setItem(savedKey, JSON.stringify(next))
-  }
-  const saveCurrent = () => {
+  const saveCurrent = async () => {
     const name = window.prompt('Nome do filtro')?.trim()
     if (!name || !hasCriteria(filters)) return
-    storeSaved({ ...saved, [name]: { ...filters, q: '' } })
-    setSavedName(name)
+    const isPublic =
+      user?.role !== 'operator' && window.confirm('Compartilhar com toda a empresa?')
+    try {
+      const created = await post<{ id: string }>('/saved-filters', {
+        name,
+        public: isPublic,
+        filters: Object.fromEntries(
+          Object.entries({ ...filters, q: '' }).filter(([, value]) => value),
+        ),
+      })
+      await loadSaved()
+      setSavedId(created.id)
+    } catch (reason) {
+      setError((reason as Error).message)
+    }
   }
-  const applySaved = (name: string) => {
-    setSavedName(name)
-    const next = saved[name]
-    if (!next) return
-    setFilters({ ...emptyFilters, ...next })
-    setApplied({ ...emptyFilters, ...next })
+  const applySaved = (id: string) => {
+    setSavedId(id)
+    const found = saved.find((item) => item.id === id)
+    if (!found) return
+    const next = { ...emptyFilters, ...found.filters }
+    setFilters(next)
+    setApplied(next)
     setPage(1)
     setHasSearched(true)
   }
-  const removeSaved = () => {
-    const { [savedName]: _removed, ...rest } = saved
-    storeSaved(rest)
-    setSavedName('')
+  const removeSaved = async () => {
+    try {
+      await post(`/saved-filters/${savedId}/delete`)
+      setSavedId('')
+      await loadSaved()
+    } catch (reason) {
+      setError((reason as Error).message)
+    }
   }
   useEffect(() => {
     if (batchAction !== 'transfer' || !selected.length) return
@@ -289,14 +332,14 @@ export function CustomerSearchPage() {
       <div className="customer-panel-heading">
         <h2><Filter size={21} /> Filtros de Pesquisa</h2>
         <div className="customer-panel-actions">
-          <select aria-label="Filtros salvos" className="customer-outline-button" value={savedName}
+          <select aria-label="Filtros salvos" className="customer-outline-button" value={savedId}
             onChange={(event) => applySaved(event.target.value)}>
             <option value="">Filtros salvos</option>
-            {Object.keys(saved).map((name) => <option key={name} value={name}>{name}</option>)}
+            {saved.map((item) => <option key={item.id} value={item.id}>{item.name}{item.public ? ' (empresa)' : ''}</option>)}
           </select>
-          {savedName && <button type="button" className="customer-outline-button" onClick={removeSaved}
-            aria-label={`Excluir filtro ${savedName}`}><Trash2 size={16} /></button>}
-          <button type="button" className="customer-outline-button" onClick={saveCurrent}
+          {saved.find((item) => item.id === savedId)?.can_delete && <button type="button" className="customer-outline-button"
+            onClick={() => void removeSaved()} aria-label="Excluir filtro selecionado"><Trash2 size={16} /></button>}
+          <button type="button" className="customer-outline-button" onClick={() => void saveCurrent()}
             disabled={!hasCriteria(filters)}><Save size={16} /> Salvar Filtro</button>
           <button type="button" className="customer-outline-button" onClick={clear}><X size={16} /> Limpar Filtros</button>
           <button type="button" className="customer-outline-button" aria-expanded={advanced}
@@ -323,7 +366,8 @@ export function CustomerSearchPage() {
           ])}
           {choice('Situação do Acordo', 'agreement_status', filters, updateFilters, ClipboardList, [
             { value: '', label: 'Todos' }, { value: 'active', label: 'Acordo ativo' },
-            { value: 'paid', label: 'Acordo quitado' }, { value: 'none', label: 'Sem acordo' },
+            { value: 'broken', label: 'Acordo quebrado' }, { value: 'paid', label: 'Acordo quitado' },
+            { value: 'none', label: 'Sem acordo' },
           ])}
           {choice('Estágio', 'stage', filters, updateFilters, List, [
             { value: '', label: 'Todos os estágios' },
@@ -337,6 +381,27 @@ export function CustomerSearchPage() {
             { value: '', label: 'Todos' },
             ...tagOptions.map((tag) => ({ value: tag, label: tag })),
           ])}
+          {choice('Equipe', 'team_id', filters, updateFilters, UsersRound, [
+            { value: '', label: 'Todas' },
+            ...teams.map((item) => ({ value: item.id, label: item.name })),
+          ])}
+          {choice('Operador', 'operator_id', filters, updateFilters, UserRound, [
+            { value: '', label: 'Todos' }, { value: 'none', label: 'Sem operador' },
+            ...allOperators.map((item) => ({ value: item.id, label: item.name })),
+          ])}
+          {choice('Retorno agendado', 'callback', filters, updateFilters, CalendarDays, [
+            { value: '', label: 'Todos' }, { value: 'sim', label: 'Com retorno' },
+            { value: 'atrasado', label: 'Retorno atrasado' }, { value: 'nao', label: 'Sem retorno' },
+          ])}
+          {choice('Promessa', 'promise', filters, updateFilters, ClipboardList, [
+            { value: '', label: 'Todas' }, { value: 'pending', label: 'Em aberto' },
+            { value: 'kept', label: 'Paga' }, { value: 'broken', label: 'Quebrada' },
+            { value: 'none', label: 'Sem promessa' },
+          ])}
+          {choice('Acionado hoje', 'called_today', filters, updateFilters, Phone, [
+            { value: '', label: 'Todos' }, { value: 'sim', label: 'Sim' }, { value: 'nao', label: 'Não' },
+          ])}
+          {field('Dias sem acionamento (mín.)', 'idle_days', filters, updateFilters, 'Ex.: 7', CalendarDays, 'number')}
           {range('Vencimento', 'due_from', 'due_to', filters, updateFilters, CalendarDays, 'date')}
           {range('Valor da Dívida', 'amount_from', 'amount_to', filters, updateFilters, Search, 'number')}
           {range('Atraso (dias)', 'delay_from', 'delay_to', filters, updateFilters, CalendarDays, 'number')}
@@ -344,6 +409,9 @@ export function CustomerSearchPage() {
         <button className="customer-search-button" type="submit" disabled={!hasCriteria(filters)}><Search size={20} /> Pesquisar Clientes</button>
       </div>
     </form>
+
+    {user?.role !== 'operator' && <Distribution portfolios={portfolios} operators={allOperators}
+      onApplied={() => setApplied({ ...applied })} />}
 
     {error && !hasSearched && <div className="error-banner" role="alert">{error}</div>}
     {hasSearched && <section className="customer-results-panel" aria-label="Resultado da pesquisa">
