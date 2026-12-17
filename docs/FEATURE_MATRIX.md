@@ -61,6 +61,8 @@ O perfil `superadmin` permanece no código legado, mas não pode iniciar sessão
 | Promessas, alegação de pagamento e linha do tempo na ficha | Implementado | `frontend/src/features/cadastros/LinhaDoTempo.tsx` |
 | Vários contatos e referências por cliente, com bloqueio e telefone usado na ligação | Implementado | `backend/app/domain/contacts.py` e `frontend/src/features/cadastros/PainelContatos.tsx` |
 | Contraproposta, histórico, impressão da proposta, vencimento e pagamento por parcela | Implementado | `backend/app/modules/financeiro.py` e `frontend/src/features/financeiro/PropostaAcordo.tsx` |
+| Painel do operador por período, acordos e agendamentos; busca e categorias nas notificações | Implementado | `frontend/src/features/painel/TelaPainelOperador.tsx` |
+| Comissão do operador | Pendente, falta a regra de cálculo | — |
 | Recuperação de senha por e-mail | Indisponível, sinalizado na interface | — |
 | Provedor LLM real, bots e integrações externas | Pendente | — |
 | PostgreSQL e migrações | Pendente | — |
