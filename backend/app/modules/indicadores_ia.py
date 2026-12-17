@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.domain.promessas import BR_TZ, local_day as _local_day, reconcile_promises
 from app.core.configuracao import AI_PROVIDER
@@ -11,7 +11,8 @@ from app.core.seguranca import current_user, require
 from app.core.storage import change, read
 from app.domain.permissoes import require_customer_access
 from app.domain.comum import audit, get_scoped, new_id, now, scoped
-from app.domain.financial import money, percent, simulate, strictest, title_rules
+from app.domain.financial import money
+from app.modules.assistente import Scenario, debt_summary, draft, propose
 
 router = APIRouter(tags=["insights"])
 
@@ -151,6 +152,7 @@ def dashboard(
 
 PROMISE_WINDOW_DAYS = 30
 MAX_PERIOD_DAYS = 366
+MESSAGE_TYPES = ("primeiro_contato", "lembrete", "proposta", "confirmacao", "vencimento", "retorno")
 
 
 def operator_overview(
@@ -286,6 +288,7 @@ class AIInput(BaseModel):
     channel: str = "email"
     tone: str = "cordial"
     receivable_ids: list[str] = []
+    scenarios: list[Scenario] = Field(default_factory=list, max_length=2)
 
 
 @router.get("/ai/status")
@@ -320,93 +323,14 @@ def run_agent(agent: str, payload: AIInput, user: dict = Depends(current_user)):
     if agent != "management-query" and not customer:
         raise HTTPException(422, "Selecione um cliente")
     if agent == "analyze-customer":
-        titles = [
-            t
-            for t in scoped(db, "receivables", tenant_id)
-            if t["customer_id"] == customer["id"]
-        ]
-        occurrences = [
-            o
-            for o in scoped(db, "occurrences", tenant_id)
-            if o["customer_id"] == customer["id"]
-        ]
-        overdue = sum(
-            t.get("due_date", "9999") < date.today().isoformat() for t in titles
-        )
-        result = {
-            "summary": f"{customer['name']} possui {len(titles)} título(s), {overdue} vencido(s) e {len(occurrences)} ocorrência(s).",
-            "recommendations": [
-                "Confirmar dados de contato antes da abordagem",
-                "Revisar títulos e histórico antes de propor condições",
-                "Usar o simulador oficial para qualquer proposta",
-            ],
-            "missing": [
-                label
-                for label, key in (("e-mail", "email"), ("telefone", "phone"))
-                if not customer.get(key)
-            ],
-        }
+        result = debt_summary(db, user, customer, date.today())
     elif agent == "suggest-negotiation":
-        ids = (
-            payload.receivable_ids
-            or [
-                t["id"]
-                for t in scoped(db, "receivables", tenant_id)
-                if t["customer_id"] == customer["id"] and money(t["balance"]) > 0
-            ][:2]
-        )
-        if not ids:
-            raise HTTPException(422, "Cliente sem título elegível")
-        # a proposta sugerida precisa caber nas regras do credor
-        chosen = [get_scoped(db, "receivables", i, tenant_id) for i in ids]
-        limits = strictest(title_rules(db, tenant_id, customer, chosen))
-        discount = min(Decimal("10"), *(limits[k] for k in limits if k.startswith("max_discount_")))
-        down = Decimal("0")
-        if limits["min_down_pct"]:
-            total = sum((money(t["balance"]) for t in chosen), Decimal("0"))
-            down = percent(total * 2, limits["min_down_pct"])  # folga para os encargos
-        proposal = None
-        for count in sorted({min(n, int(limits["max_installments"])) for n in (3, 2, 1)}, reverse=True):
-            try:
-                proposal = simulate(
-                    db,
-                    tenant_id,
-                    customer["id"],
-                    ids,
-                    discount,
-                    down,
-                    count,
-                    date.today() + timedelta(days=7),
-                )
-                break
-            except HTTPException as error:
-                if error.status_code != 422 or "Parcela mínima" not in str(
-                    error.detail
-                ):
-                    raise
-        if proposal is None:
-            raise HTTPException(
-                422, "Nenhuma proposta elegível para os títulos selecionados"
-            )
-        result = {
-            "summary": "Proposta demonstrativa calculada pelo serviço financeiro oficial.",
-            "proposal": proposal,
-        }
+        result = propose(db, user, customer, payload.receivable_ids, payload.scenarios, date.today())
     elif agent == "generate-message":
-        if payload.message_type not in (
-            "primeiro_contato",
-            "lembrete",
-            "proposta",
-            "confirmacao",
-            "vencimento",
-            "retorno",
-        ):
+        if payload.message_type not in MESSAGE_TYPES:
             raise HTTPException(422, "Tipo de mensagem inválido")
-        result = {
-            "message": f"Olá, {customer['name']}. Entramos em contato para conversar sobre uma pendência registrada em nossa carteira. Se desejar, podemos apresentar as informações e alternativas disponíveis. Responda por este canal no melhor horário para você. Atenciosamente, equipe de atendimento.",
-            "channel": payload.channel,
-            "notice": "Rascunho demonstrativo. Nenhuma mensagem foi enviada.",
-        }
+        result = {**draft(db, user, customer, payload.message_type, payload.receivable_ids,
+                          payload.scenarios, date.today()), "channel": payload.channel}
     else:
         metrics = overview(db, tenant_id)
         question = payload.question.strip()

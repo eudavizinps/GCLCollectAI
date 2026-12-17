@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Assistente com dados verificáveis — 17/12/2026
+
+O resumo do cliente separa em atraso, a vencer, contestado e quitado, com data de referência e dados ausentes. A sugestão usa só títulos visíveis e disponíveis, compara até duas condições do simulador oficial e explica a diferença. Os rascunhos variam por finalidade, só citam valores vindos do simulador e são editáveis antes de copiar. Sem LLM externo; nada é enviado nem gravado além do registro da execução.
+
+Passaram 51 testes do backend e `npm run build`. Os três agentes foram conferidos no Edge como operador; o agente gerencial respondeu 403.
+
 ## Simulação a partir da ficha — 17/12/2026
 
 Na aba Contratos / Débitos o operador seleciona os títulos, vê o motivo dos indisponíveis e abre a simulação. A tela mostra os limites do credor antes da primeira tentativa, o cálculo por título (tabela no desktop, detalhe expansível no celular) e compara duas condições. Voltar reabre a ficha na aba e na seleção; a pesquisa mantém filtros, página e ordenação; o atendimento em andamento não se perde. A posição de rolagem da pesquisa não é guardada.
