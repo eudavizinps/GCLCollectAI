@@ -1,5 +1,9 @@
 # Estado do build — 01/11/2026
 
+## Transições do acordo — 17/12/2026
+
+Testes de confirmação repetida, quebra com dois títulos, estorno depois da quebra e recusa sem gravar nada. Correção: estornar um pagamento de acordo quebrado não o reativa mais; os títulos voltam ao saldo original menos o que segue pago, e o estorno é recusado se o título já estiver em outro acordo.
+
 ## Política financeira por título — 17/12/2026
 
 - Nenhuma parcela fica abaixo do piso: os centavos que sobram vão para as primeiras.
