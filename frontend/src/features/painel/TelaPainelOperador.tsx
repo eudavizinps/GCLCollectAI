@@ -8,16 +8,20 @@ import { get } from '../../servicos/api'
 import { formatDuration, resultLabel } from '../cobrancas/PainelAtendimento'
 
 type OperatorOverview = {
-  calls_today: number
-  contacts_today: number
+  calls: number
+  contacts: number
   contact_rate: number
   avg_seconds: number
   daily_average: number
-  promised_today: string
+  promised: string
+  promise_count: number
   promises: { pending: number; kept: number; broken: number }
-  agreements_today: number
-  agreements_today_total: string
-  week: { day: string; calls: number; contacts: number }[]
+  agreements: number
+  agreements_total: string
+  agreement_average: string
+  agreements_per_day: number
+  agreement_series: { label: string; count: number; total: string }[]
+  days: { day: string; calls: number; contacts: number }[]
   recent: {
     id: string
     at: string
@@ -32,39 +36,86 @@ type OperatorOverview = {
 const brl = (value: string) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value))
 
+type Agenda = {
+  id: string
+  customer_id: string
+  customer: string
+  callback_at: string
+  promise_date: string
+}
+
+const periods = {
+  hoje: 'Hoje',
+  ontem: 'Ontem',
+  semana: 'Semana atual',
+  mes: 'Mês atual',
+  personalizado: 'Personalizado',
+}
+
+const iso = (date: Date) => date.toLocaleDateString('sv-SE')
+const shortDay = (day: string) =>
+  new Date(`${day}T00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+
+function range(period: string) {
+  const end = new Date()
+  const start = new Date()
+  if (period === 'ontem') {
+    start.setDate(start.getDate() - 1)
+    end.setDate(end.getDate() - 1)
+  }
+  if (period === 'semana') start.setDate(start.getDate() - ((start.getDay() + 6) % 7))
+  if (period === 'mes') start.setDate(1)
+  return { start: iso(start), end: iso(end) }
+}
+
 export function OperatorDashboardPage() {
   const [data, setData] = useState<OperatorOverview | null>(null)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
+  const [period, setPeriod] = useState('hoje')
+  const [custom, setCustom] = useState(() => range('mes'))
+  const [agenda, setAgenda] = useState<Agenda[]>([])
+  const { start, end } = period === 'personalizado' ? custom : range(period)
   useEffect(() => {
+    if (!start || !end) return
+    let active = true
     setError('')
-    get<OperatorOverview>('/dashboard/operator')
-      .then(setData)
+    get<OperatorOverview>(`/dashboard/operator?start=${start}&end=${end}`)
+      .then((value) => active && setData(value))
+      .catch((err) => active && setError(err.message))
+    return () => {
+      active = false
+    }
+  }, [start, end, refresh])
+  useEffect(() => {
+    get<{ agenda: Agenda[] }>('/queue')
+      .then((value) => setAgenda(value.agenda))
       .catch((err) => setError(err.message))
   }, [refresh])
+  const periodLabel = periods[period as keyof typeof periods].toUpperCase()
   const stats = data && [
     {
-      label: 'Acionamentos hoje',
-      value: String(data.calls_today),
-      hint: `Média de ${data.daily_average.toLocaleString('pt-BR')} por dia nos últimos 7 dias`,
+      label: 'Acionamentos',
+      value: String(data.calls),
+      hint: `Média de ${data.daily_average.toLocaleString('pt-BR')} por dia no gráfico`,
       icon: PhoneCall,
     },
     {
       label: 'Taxa de contato',
       value: `${data.contact_rate.toLocaleString('pt-BR')}%`,
-      hint: `${data.contacts_today} com contato hoje`,
+      hint: `${data.contacts} com contato`,
       icon: BadgeCheck,
     },
     {
       label: 'Tempo médio',
       value: formatDuration(data.avg_seconds),
-      hint: 'Por atendimento hoje',
+      hint: 'Por atendimento',
       icon: Clock,
     },
     {
-      label: 'Prometido hoje',
-      value: brl(data.promised_today),
-      hint: `${data.agreements_today} acordo(s) hoje · ${brl(data.agreements_today_total)}`,
+      label: 'Prometido',
+      value: brl(data.promised),
+      hint: `${data.promise_count} promessa(s) no período`,
       icon: HandCoins,
     },
   ]
@@ -73,11 +124,30 @@ export function OperatorDashboardPage() {
       <PageHeader
         eyebrow="VISÃO GERAL / OPERADOR"
         title="Meu desempenho"
-        description="Seus acionamentos, promessas e acordos do dia."
+        description="Seus acionamentos, promessas, acordos e agendamentos."
         actions={
-          <button className="secondary-button" onClick={() => setRefresh((v) => v + 1)}>
-            <RefreshCw size={16} /> Atualizar
-          </button>
+          <>
+            <select aria-label="Período" value={period} onChange={(e) => setPeriod(e.target.value)}>
+              {Object.entries(periods).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            {period === 'personalizado' &&
+              (['start', 'end'] as const).map((key) => (
+                <input
+                  key={key}
+                  type="date"
+                  aria-label={key === 'start' ? 'Data inicial' : 'Data final'}
+                  value={custom[key]}
+                  onChange={(e) => setCustom({ ...custom, [key]: e.target.value })}
+                />
+              ))}
+            <button className="secondary-button" onClick={() => setRefresh((v) => v + 1)}>
+              <RefreshCw size={16} /> Atualizar
+            </button>
+          </>
         }
       />
       {error && <ErrorState message={error} retry={() => setRefresh((v) => v + 1)} />}
@@ -101,20 +171,12 @@ export function OperatorDashboardPage() {
             <section className="panel chart-panel">
               <div className="panel-heading">
                 <div>
-                  <span className="eyebrow">ÚLTIMOS 7 DIAS</span>
+                  <span className="eyebrow">{periodLabel}</span>
                   <h2>Acionamentos por dia</h2>
                 </div>
               </div>
               <ResponsiveContainer width="100%" height={250}>
-                <BarChart
-                  data={data.week.map((d) => ({
-                    ...d,
-                    label: new Date(`${d.day}T00:00`).toLocaleDateString('pt-BR', {
-                      day: '2-digit',
-                      month: '2-digit',
-                    }),
-                  }))}
-                >
+                <BarChart data={data.days.map((d) => ({ ...d, label: shortDay(d.day) }))}>
                   <CartesianGrid stroke="#e0d4f2" vertical={false} />
                   <XAxis dataKey="label" stroke="#6b5d80" tickLine={false} />
                   <YAxis stroke="#6b5d80" tickLine={false} allowDecimals={false} />
@@ -150,6 +212,67 @@ export function OperatorDashboardPage() {
               </Link>
             </section>
           </div>
+          <section className="panel" style={{ marginBottom: 18 }}>
+            <div className="panel-heading">
+              <div>
+                <span className="eyebrow">{periodLabel}</span>
+                <h2>Acordos</h2>
+              </div>
+              <span>
+                {data.agreements} · {brl(data.agreements_total)} · média{' '}
+                {brl(data.agreement_average)} ·{' '}
+                {data.agreements_per_day.toLocaleString('pt-BR')} por dia
+              </span>
+            </div>
+            {data.agreements ? (
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart
+                  data={data.agreement_series.map((s) => ({
+                    ...s,
+                    label: s.label.endsWith('h') ? s.label : shortDay(s.label),
+                  }))}
+                >
+                  <CartesianGrid stroke="#e0d4f2" vertical={false} />
+                  <XAxis dataKey="label" stroke="#6b5d80" tickLine={false} />
+                  <YAxis stroke="#6b5d80" tickLine={false} allowDecimals={false} />
+                  <Tooltip />
+                  <Bar dataKey="count" name="Acordos" fill="#7c3aed" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <EmptyState message="Nenhum acordo no período." />
+            )}
+          </section>
+          <section className="panel" style={{ marginBottom: 18 }}>
+            <div className="panel-heading">
+              <h2>Agendamentos</h2>
+            </div>
+            {agenda.length ? (
+              agenda.map((item) => {
+                const late = item.callback_at
+                  ? new Date(item.callback_at) < new Date()
+                  : item.promise_date < iso(new Date())
+                return (
+                  <div className="timeline-item" key={item.id}>
+                    <span>
+                      {item.callback_at
+                        ? `Retorno · ${new Date(item.callback_at).toLocaleString('pt-BR', {
+                            dateStyle: 'short',
+                            timeStyle: 'short',
+                          })}`
+                        : `Promessa · ${shortDay(item.promise_date)}`}
+                    </span>
+                    <strong>
+                      <Link to={`/app/clientes/${item.customer_id}`}>{item.customer}</Link> ·{' '}
+                      {late ? 'Atrasado' : 'Futuro'}
+                    </strong>
+                  </div>
+                )
+              })
+            ) : (
+              <EmptyState message="Nenhum agendamento pendente." />
+            )}
+          </section>
           <section className="panel">
             <div className="panel-heading">
               <h2>Últimos acionamentos</h2>

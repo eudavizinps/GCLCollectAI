@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Painel por período e notificações — 17/12/2026
+
+"Meu desempenho" ganhou seletor de período (hoje, ontem, semana, mês, personalizado), gráfico de acordos por hora (um dia) ou por dia, médias por valor e por dia e a lista de agendamentos. O quadro de situação das promessas continua nos últimos 30 dias. As notificações ganharam busca, ordenação e categorias, deduzidas do destino de cada aviso. A comissão não foi feita: falta a regra de cálculo.
+
+Verificação: `python -m unittest tests.test_painel_operador tests.test_proposta tests.test_contatos tests.test_regras_credor tests.test_fila tests.test_encargos_quebra` em `backend/` passou (34 testes) e `npm run build` em `frontend/` passou. Conferidos pela API local e no navegador como Operador. O período personalizado só foi conferido pela API. Os dados de teste foram restaurados.
+
 ## Proposta e acordo — 16/12/2026
 
 A proposta ganhou contraproposta (supervisor informa novas condições e o servidor recalcula), cancelamento com motivo, histórico de status com autor e valores, e impressão. O acordo permite ao supervisor alterar o vencimento de uma parcela, mantendo a ordem entre elas. O pagamento pode mirar uma parcela específica. Novas periodicidades: bimestral, trimestral, quadrimestral, semestral e anual. Corrigido o envio do pagamento quando o acordo vinha selecionado pelo link.

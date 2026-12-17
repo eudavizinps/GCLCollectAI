@@ -5,9 +5,26 @@ import { PageHeader } from '../../components/shared/CabecalhoPagina'
 import { EmptyState, ErrorState, LoadingState } from '../../components/shared/EstadosPagina'
 import { get, post, type Paged, type RecordItem } from '../../servicos/api'
 
+// a categoria vem do destino do aviso, então vale também para os antigos
+const categories = {
+  clientes: 'Ocorrências',
+  negociacoes: 'Propostas',
+  acordos: 'Acordos',
+  pagamentos: 'Pagamentos',
+  outros: 'Outros',
+}
+
+function category(item: RecordItem) {
+  const section = String(item.path || '').split('/')[2]
+  return section in categories ? (section as keyof typeof categories) : 'outros'
+}
+
 export function NotificationsPage() {
   const navigate = useNavigate()
   const [items, setItems] = useState<RecordItem[]>([])
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('')
+  const [oldestFirst, setOldestFirst] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const load = () => {
@@ -33,6 +50,14 @@ export function NotificationsPage() {
       setError((err as Error).message)
     }
   }
+  const term = search.trim().toLocaleLowerCase('pt-BR')
+  const visible = items
+    .filter(
+      (item) =>
+        (!filter || category(item) === filter) &&
+        String(item.title).toLocaleLowerCase('pt-BR').includes(term),
+    )
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)) * (oldestFirst ? 1 : -1))
   return (
     <>
       <PageHeader
@@ -50,8 +75,32 @@ export function NotificationsPage() {
         <LoadingState />
       ) : (
         <div className="panel">
-          {items.length ? (
-            items.map((item) => (
+          <div className="inline-actions" style={{ padding: 12 }}>
+            <input
+              aria-label="Pesquisar notificações"
+              placeholder="Pesquisar..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <select aria-label="Categoria" value={filter} onChange={(e) => setFilter(e.target.value)}>
+              <option value="">Todas as categorias</option>
+              {Object.entries(categories).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Ordenação"
+              value={oldestFirst ? 'old' : 'new'}
+              onChange={(e) => setOldestFirst(e.target.value === 'old')}
+            >
+              <option value="new">Mais recentes</option>
+              <option value="old">Mais antigas</option>
+            </select>
+          </div>
+          {visible.length ? (
+            visible.map((item) => (
               <button
                 key={item.id}
                 className={`notification-row ${!item.read ? 'unread' : ''}`}
@@ -60,7 +109,10 @@ export function NotificationsPage() {
                 <span className="notification-dot" />
                 <span>
                   <strong>{String(item.title)}</strong>
-                  <small>{new Date(String(item.at)).toLocaleString('pt-BR')}</small>
+                  <small>
+                    {categories[category(item)]} ·{' '}
+                    {new Date(String(item.at)).toLocaleString('pt-BR')}
+                  </small>
                 </span>
               </button>
             ))

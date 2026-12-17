@@ -151,6 +151,7 @@ def dashboard(
 # Brasil sem horário de verão desde 2019; evita depender de tzdata no Windows.
 BR_TZ = timezone(timedelta(hours=-3))
 PROMISE_WINDOW_DAYS = 30
+MAX_PERIOD_DAYS = 366
 
 
 def _local_day(iso: str) -> str:
@@ -177,20 +178,36 @@ def promise_status(o: dict, confirmed: list[dict], today_iso: str) -> str:
     return "kept" if kept else "broken" if o["promise_date"] < today_iso else "pending"
 
 
-def operator_overview(db: dict, user: dict, today: date | None = None) -> dict:
-    """Produtividade do próprio usuário: acionamentos, promessas e acordos."""
+def operator_overview(
+    db: dict,
+    user: dict,
+    today: date | None = None,
+    start: date | None = None,
+    end: date | None = None,
+) -> dict:
+    """Produtividade do próprio usuário no período (padrão: hoje)."""
     tenant_id = user["tenant_id"]
     today = today or datetime.now(BR_TZ).date()
     today_iso = today.isoformat()
+    end = end or today
+    start = start or end
+    if start > end or (end - start).days >= MAX_PERIOD_DAYS:
+        raise HTTPException(422, "Período inválido")
+
+    def in_period(iso: str) -> bool:
+        return start.isoformat() <= _local_day(iso) <= end.isoformat()
+
     calls = [
         o
         for o in scoped(db, "occurrences", tenant_id)
         if o.get("operator_id") == user["id"] and o.get("at")
     ]
-    calls_today = [o for o in calls if _local_day(o["at"]) == today_iso]
-    timed = [int(o["duration_seconds"]) for o in calls_today if "duration_seconds" in o]
-    contacts = sum(o.get("result") == "com_contato" for o in calls_today)
-    week = [(today - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
+    period_calls = [o for o in calls if in_period(o["at"])]
+    timed = [int(o["duration_seconds"]) for o in period_calls if "duration_seconds" in o]
+    contacts = sum(o.get("result") == "com_contato" for o in period_calls)
+    # o gráfico nunca mostra menos de 7 dias
+    first = min(start, end - timedelta(days=6))
+    days = [(first + timedelta(days=i)).isoformat() for i in range((end - first).days + 1)]
     per_day = defaultdict(lambda: [0, 0])
     for o in calls:
         day = _local_day(o["at"])
@@ -204,41 +221,59 @@ def operator_overview(db: dict, user: dict, today: date | None = None) -> dict:
     ]
     window = (today - timedelta(days=PROMISE_WINDOW_DAYS)).isoformat()
     promises = {"pending": 0, "kept": 0, "broken": 0}
-    promised_today = Decimal("0.00")
     for o in calls:
-        if not o.get("promise_date") or _local_day(o["at"]) < window:
-            continue
-        if _local_day(o["at"]) == today_iso:
-            promised_today += money(o["promise_amount"])
-        promises[promise_status(o, confirmed, today_iso)] += 1
+        if o.get("promise_date") and _local_day(o["at"]) >= window:
+            promises[promise_status(o, confirmed, today_iso)] += 1
+    promised = [money(o["promise_amount"]) for o in period_calls if o.get("promise_date")]
 
     my_negotiations = {
         n["id"]
         for n in scoped(db, "negotiations", tenant_id)
         if n.get("created_by") == user["id"]
     }
-    agreements_today = [
+    agreements = [
         a
         for a in scoped(db, "agreements", tenant_id)
-        if a.get("negotiation_id") in my_negotiations
-        and _local_day(a["created_at"]) == today_iso
+        if a.get("negotiation_id") in my_negotiations and in_period(a["created_at"])
     ]
+    # um dia só: por hora de Brasília; período maior: por dia
+    one_day = start == end
+    buckets = {} if one_day else {
+        (start + timedelta(days=i)).isoformat(): [0, Decimal("0.00")]
+        for i in range((end - start).days + 1)
+    }
+    for a in agreements:
+        local = datetime.fromisoformat(a["created_at"]).astimezone(BR_TZ)
+        key = f"{local.hour:02d}h" if one_day else local.date().isoformat()
+        bucket = buckets.setdefault(key, [0, Decimal("0.00")])
+        bucket[0] += 1
+        bucket[1] += money(a["total"])
+    agreed = sum((money(a["total"]) for a in agreements), Decimal("0.00"))
+    cent = Decimal("0.01")
     names = {c["id"]: c["name"] for c in scoped(db, "customers", tenant_id)}
     recent = sorted(calls, key=lambda o: o["at"], reverse=True)[:10]
     return {
-        "date": today_iso,
-        "calls_today": len(calls_today),
-        "contacts_today": contacts,
-        "contact_rate": round(contacts / len(calls_today) * 100, 1) if calls_today else 0,
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "calls": len(period_calls),
+        "contacts": contacts,
+        "contact_rate": round(contacts / len(period_calls) * 100, 1) if period_calls else 0,
         "avg_seconds": round(sum(timed) / len(timed)) if timed else 0,
-        "daily_average": round(sum(per_day[d][0] for d in week) / len(week), 1),
-        "promised_today": str(promised_today),
+        "daily_average": round(sum(per_day[d][0] for d in days) / len(days), 1),
+        "promised": str(sum(promised, Decimal("0.00"))),
+        "promise_count": len(promised),
         "promises": promises,
-        "agreements_today": len(agreements_today),
-        "agreements_today_total": str(
-            sum((money(a["total"]) for a in agreements_today), Decimal("0.00"))
+        "agreements": len(agreements),
+        "agreements_total": str(agreed),
+        "agreement_average": str(
+            (agreed / len(agreements)).quantize(cent) if agreements else Decimal("0.00")
         ),
-        "week": [{"day": d, "calls": per_day[d][0], "contacts": per_day[d][1]} for d in week],
+        "agreements_per_day": round(len(agreements) / ((end - start).days + 1), 1),
+        "agreement_series": [
+            {"label": key, "count": count, "total": str(total)}
+            for key, (count, total) in sorted(buckets.items())
+        ],
+        "days": [{"day": d, "calls": per_day[d][0], "contacts": per_day[d][1]} for d in days],
         "recent": [
             {
                 "id": o["id"],
@@ -255,8 +290,10 @@ def operator_overview(db: dict, user: dict, today: date | None = None) -> dict:
 
 
 @router.get("/dashboard/operator")
-def operator_dashboard(user: dict = Depends(current_user)):
-    return operator_overview(read(), user)
+def operator_dashboard(
+    start: date | None = None, end: date | None = None, user: dict = Depends(current_user)
+):
+    return operator_overview(read(), user, start=start, end=end)
 
 class AIInput(BaseModel):
     customer_id: str | None = None
