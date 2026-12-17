@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, ArrowRightLeft, Bot, CalendarDays, ChevronDown, ClipboardList,
   Clock3, Coins, CreditCard, Download, FileText, Handshake, LayoutGrid,
@@ -90,10 +90,17 @@ export function CustomerRecordPage({ id }: { id: string }) {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const location = useLocation()
+  const navigate = useNavigate()
+  const returned = new URLSearchParams(location.search).get('titulos')?.split(',') || []
+  const [picked, setPicked] = useState<string[]>(returned)
+  const [unavailable, setUnavailable] = useState<Record<string, string> | null>(null)
+  const simulateButton = useRef<HTMLButtonElement>(null)
   const origin = new URLSearchParams(location.search).get('origem') || 'pesquisa'
 
   useEffect(() => {
-    setTab('overview')
+    const query = new URLSearchParams(location.search)
+    setTab((query.get('aba') as Tab) || 'overview')
+    setPicked(query.get('titulos')?.split(',') || [])
     // só zera ao trocar de cliente: recarregar a ficha não pode derrubar o cronômetro
     setRecord(null)
     setMessage(location.state?.message || '')
@@ -121,6 +128,30 @@ export function CustomerRecordPage({ id }: { id: string }) {
       .then(setOperators)
       .catch(() => setOperators([]))
   }, [id, record?.can_manage])
+
+  useEffect(() => {
+    setUnavailable(null)
+    if (tab !== 'contracts' || !record?.can_manage) return
+    let active = true
+    get<{ titles: { id: string; unavailable: string }[] }>(`/customers/${id}/negotiation-titles`)
+      .then((data) => { if (active) setUnavailable(Object.fromEntries(data.titles.map((t) => [t.id, t.unavailable]))) })
+      .catch((reason) => { if (active) setError((reason as Error).message) })
+    return () => { active = false }
+  }, [id, tab, record])
+
+  // voltando da simulação, o foco retorna ao botão assim que ele habilita
+  useEffect(() => {
+    if (returned.length && unavailable) simulateButton.current?.focus()
+  }, [unavailable])
+
+  const simulateSelection = (ids: string[]) => {
+    // grava aba e seleção no histórico: "Voltar" reabre a ficha neste ponto
+    const query = new URLSearchParams(location.search)
+    query.set('aba', 'contracts')
+    query.set('titulos', ids.join(','))
+    navigate(`${location.pathname}?${query}`, { replace: true })
+    navigate(`/app/negociacoes/nova?${new URLSearchParams({ customer_id: id, titles: ids.join(','), de: 'ficha' })}`)
+  }
 
   const startClassification = () => {
     setStage(String(record?.customer.stage || ''))
@@ -177,6 +208,8 @@ export function CustomerRecordPage({ id }: { id: string }) {
   const status = statusLabel[summary.status] || summary.status
   const manage = record.can_manage
   const show = (section: Tab) => tab === 'overview' || tab === section
+  const selecting = tab === 'contracts' && manage
+  const chosen = receivables.filter((title) => picked.includes(title.id) && unavailable?.[title.id] === '')
 
   return <div className="customer-record-page">
     <div className="customer-record-title">
@@ -298,12 +331,21 @@ export function CustomerRecordPage({ id }: { id: string }) {
       <div className="customer-record-column">
         {show('contracts') && <>
           <Panel title="Contratos e Débitos" icon={FileText} action={tab === 'overview' && <button onClick={() => setTab('contracts')}>Ver todos</button>}>
-            {receivables.length ? <div className="customer-record-table-scroll"><table><thead><tr><th>Contrato</th><th>Título</th><th>Vencimento</th><th>Em aberto</th><th>Status</th></tr></thead>
+            {receivables.length ? <div className="customer-record-table-scroll"><table><thead><tr>{selecting && <th>Negociar</th>}<th>Contrato</th><th>Título</th><th>Vencimento</th><th>Em aberto</th><th>Status</th></tr></thead>
               <tbody>{(tab === 'overview' ? receivables.slice(0, 4) : receivables).map((title) => <tr key={title.id}>
+                {selecting && <td><input type="checkbox" aria-label={`Selecionar título ${text(title.number)}`}
+                  disabled={unavailable?.[title.id] !== ''} checked={chosen.includes(title)}
+                  onChange={(event) => setPicked(event.target.checked ? [...picked, title.id] : picked.filter((item) => item !== title.id))} /></td>}
                 <td>{text(contracts.find((item) => item.id === title.contract_id)?.number)}</td><td>{text(title.number)}</td>
                 <td>{date(title.due_date)}</td><td>{money(title.balance)}</td>
-                <td><span className="customer-record-small-status">{statusLabel[String(title.status)] || text(title.status)}</span></td>
+                <td><span className="customer-record-small-status">{statusLabel[String(title.status)] || text(title.status)}</span>{selecting && unavailable?.[title.id] && <small> {unavailable[title.id]}</small>}</td>
               </tr>)}</tbody></table></div> : <p className="customer-record-empty">Nenhum débito cadastrado.</p>}
+            {selecting && <div className="inline-actions">
+              <span>{chosen.length} título(s) · {money(chosen.reduce((sum, title) => sum + Number(title.balance), 0))}</span>
+              <button type="button" className="primary-button" ref={simulateButton} disabled={!chosen.length}
+                onClick={() => simulateSelection(chosen.map((title) => title.id))}>Simular negociação</button>
+            </div>}
+            {tab === 'contracts' && !manage && <p className="customer-record-note">A negociação fica disponível para a equipe responsável pela carteira.</p>}
             {tab === 'contracts' && contracts.length > 0 && <p className="customer-record-note">{contracts.length} contrato(s) cadastrado(s) para este cliente.</p>}
           </Panel>
           <Panel title="Resumo Financeiro" icon={Coins}>

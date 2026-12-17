@@ -7,13 +7,14 @@ import { downloadCsv, fetchAll, get, post, type Paged, type RecordItem } from '.
 import { useAuth } from '../../app/ContextoAutenticacao'
 import { AgreementSchedule, frequencies, Proposal } from './PropostaAcordo'
 import { NegotiationCustomerPicker } from './SeletorClienteNegociacao'
+import { Comparison, LimitsSummary, TitleBreakdown, type Limits, type Scenario } from './ApoioSimulacao'
 
 type TitleSelection = {
   customer: { id: string; name: string }
   titles: { id: string; number: string; balance: string; due_date: string; contract?: string; creditor?: string; unavailable: string }[]
 }
 
-type Simulation = {
+export type Simulation = {
   original: string
   fine: string
   interest: string
@@ -68,6 +69,22 @@ const breakReasons: Record<string, string> = {
   outro: 'Outro',
 }
 
+type Payload = {
+  customer_id: string
+  receivable_ids: string[]
+  discount_pct: string
+  down_payment: string
+  installments: number
+  first_due: string
+  frequency: string
+  default_reason: string
+  component_discounts: Record<string, string>
+  calc_date?: string
+}
+const over = (value: string, limit?: number) => limit !== undefined && Number(value) > limit
+const Excess = ({ show, text }: { show: boolean; text: string }) =>
+  show ? <small role="alert">{text}</small> : null
+
 export function FinancePage({ section }: { section: 'negotiations' | 'agreements' | 'payments' }) {
   const base = {
     negotiations: '/app/negociacoes',
@@ -94,7 +111,9 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
   const [message, setMessage] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [customerId, setCustomerId] = useState(params.get('customer_id') || '')
-  const [selected, setSelected] = useState<string[]>([])
+  const [selected, setSelected] = useState<string[]>(() => params.get('titles')?.split(',') || [])
+  const [limits, setLimits] = useState<Limits | null>(null)
+  const [scenarios, setScenarios] = useState<Scenario<Payload>[]>([])
   const [discount, setDiscount] = useState('0')
   const [down, setDown] = useState('0')
   const [itemDiscounts, setItemDiscounts] = useState<Record<string, string>>({})
@@ -118,7 +137,20 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
     setError('')
     setSelected([])
     setSimulation(null)
+    setScenarios([])
   }
+  const chosenIds = selected.filter((id) => selection?.titles.some((t) => t.id === id))
+  const chosenKey = [...chosenIds].sort().join(',')
+  useEffect(() => {
+    setLimits(null)
+    if (!creating || !chosenKey) return
+    let active = true
+    const query = chosenKey.split(',').map((id) => `ids=${encodeURIComponent(id)}`).join('&')
+    get<Limits>(`/customers/${encodeURIComponent(customerId)}/negotiation-limits?${query}`)
+      .then((data) => { if (active) setLimits(data) })
+      .catch((err) => { if (active) setError(err.message) })
+    return () => { active = false }
+  }, [chosenKey, customerId, creating, titlesRevision])
   useEffect(() => {
     if (!creating || !customerId) return
     let active = true
@@ -174,7 +206,7 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
       setBusy(false)
     }
   }
-  const payload = {
+  const payload: Payload = {
     customer_id: customerId,
     receivable_ids: selected,
     discount_pct: discount,
@@ -188,11 +220,23 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
     ),
     ...(calcDate && { calc_date: calcDate }),
   }
-  const simulate = async () => {
+  // muda quando a seleção, a data-base ou a regra do credor mudam
+  const scenarioKey = JSON.stringify([chosenKey, calcDate, limits])
+  const applyScenario = (saved: Payload) => {
+    setDiscount(saved.discount_pct)
+    setDown(saved.down_payment)
+    setInstallments(String(saved.installments))
+    setDue(saved.first_due)
+    setFrequency(saved.frequency)
+    setItemDiscounts(saved.component_discounts)
+    setDefaultReason(saved.default_reason)
+    void simulate(saved)
+  }
+  const simulate = async (body: Payload = payload) => {
     setBusy(true)
     setError('')
     try {
-      setSimulation(await post<Simulation>('/negotiations/simulate', payload))
+      setSimulation(await post<Simulation>('/negotiations/simulate', body))
     } catch (err) {
       setSimulation(null)
       setTitlesRevision((value) => value + 1)
@@ -253,6 +297,10 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
     }
   }
   if (loading) return <LoadingState />
+  const maxDiscount = limits
+    ? Math.min(...(['principal', 'fine', 'interest', 'fees'] as const).map((c) => Number(limits[`max_discount_${c}`])))
+    : undefined
+  const maxInstallments = limits ? Number(limits.max_installments) : undefined
   if (mode === 'create' && section === 'negotiations')
     return (
       <>
@@ -261,9 +309,15 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
           title="Nova negociação"
           description="Selecione títulos e simule condições com as regras do servidor."
           actions={
-            <Link className="secondary-button" to={base}>
-              <ArrowLeft size={16} /> Voltar
-            </Link>
+            params.get('de') === 'ficha' ? (
+              <button type="button" className="secondary-button" onClick={() => navigate(-1)}>
+                <ArrowLeft size={16} /> Voltar à ficha
+              </button>
+            ) : (
+              <Link className="secondary-button" to={base}>
+                <ArrowLeft size={16} /> Voltar
+              </Link>
+            )
           }
         />
         <div className="finance-create">
@@ -274,11 +328,12 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
             </div> : <NegotiationCustomerPicker onChoose={changeCustomer} />}
             <div className="form-grid">
               <label>
-                Desconto (%)
+                Desconto (%){maxDiscount !== undefined && ` · até ${maxDiscount}%`}
                 <input
                   type="number"
                   min="0"
-                  max="30"
+                  max={maxDiscount ?? 100}
+                  aria-invalid={over(discount, maxDiscount)}
                   step="0.01"
                   value={discount}
                   onChange={(e) => {
@@ -286,6 +341,7 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                     setSimulation(null)
                   }}
                 />
+                <Excess show={over(discount, maxDiscount)} text={`Acima do teto do credor (${maxDiscount}%).`} />
               </label>
               <label>
                 Entrada (R$)
@@ -301,16 +357,19 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                 />
               </label>
               <label>
-                Parcelas
+                Parcelas (1 = à vista){maxInstallments && ` · até ${maxInstallments}`}
                 <input
                   type="number"
                   min="1"
+                  max={maxInstallments}
+                  aria-invalid={over(installments, maxInstallments)}
                   value={installments}
                   onChange={(e) => {
                     setInstallments(e.target.value)
                     setSimulation(null)
                   }}
                 />
+                <Excess show={over(installments, maxInstallments)} text={`O credor permite até ${maxInstallments} parcelas.`} />
               </label>
               <label>
                 Primeiro vencimento
@@ -358,16 +417,21 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
               }).map(([key, label]) => (
                 <label key={key}>
                   Desconto em {label} (%)
+                  {limits && ` · até ${Number(limits[`max_discount_${key}` as keyof Limits])}%`}
                   <input
                     type="number"
                     min="0"
-                    max="100"
+                    max={limits ? Number(limits[`max_discount_${key}` as keyof Limits]) : 100}
                     step="0.01"
                     value={itemDiscounts[key] || ''}
                     onChange={(e) => {
                       setItemDiscounts({ ...itemDiscounts, [key]: e.target.value })
                       setSimulation(null)
                     }}
+                  />
+                  <Excess
+                    show={over(itemDiscounts[key] || '', limits ? Number(limits[`max_discount_${key}` as keyof Limits]) : undefined)}
+                    text="Acima do teto do credor."
                   />
                 </label>
               ))}
@@ -410,6 +474,7 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                   </label>
                 ))}
             </div>
+            {limits && <LimitsSummary limits={limits} calcDate={calcDate || new Date().toLocaleDateString('sv-SE')} />}
             <div className="form-actions">
               <button
                 className="secondary-button"
@@ -469,15 +534,7 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                   </div>
                 </div>
                 <h3>Cálculo por título</h3>
-                {simulation.titles.map((row) => (
-                  <div className="schedule-row" key={row.receivable_id}>
-                    <span>
-                      {row.number} · {row.days_late} dias · saldo {brl(row.balance)} · multa{' '}
-                      {brl(row.fine)} · juros {brl(row.interest)} · honorários {brl(row.fees)}
-                    </span>
-                    <strong>{brl(row.updated)}</strong>
-                  </div>
-                ))}
+                <TitleBreakdown simulation={simulation} />
                 <p>{simulation.policy}</p>
                 {simulation.requires_approval && (
                   <div className="warning-banner">
@@ -494,6 +551,13 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                   </div>
                 ))}
                 <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setScenarios((list) => [...list.slice(-1), { key: scenarioKey, payload, simulation }])}
+                >
+                  Guardar para comparar
+                </button>
+                <button
                   className="primary-button full"
                   disabled={busy}
                   onClick={() => void saveNegotiation()}
@@ -504,6 +568,7 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
             ) : (
               <div className="state-panel">Execute a simulação para ver o cronograma e salvar.</div>
             )}
+            <Comparison scenarios={scenarios} currentKey={scenarioKey} busy={busy} onUse={applyScenario} />
           </div>
         </div>
         {error && <ErrorState message={error} />}

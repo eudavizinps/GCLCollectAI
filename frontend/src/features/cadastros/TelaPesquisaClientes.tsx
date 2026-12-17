@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ClipboardList,
@@ -129,22 +129,26 @@ function range(
 export function CustomerSearchPage() {
   const [params] = useSearchParams()
   const query = params.get('q') || ''
-  const [filters, setFilters] = useState<Filters>({ ...emptyFilters, name: query, q: query })
-  const [applied, setApplied] = useState<Filters>({ ...emptyFilters, name: query, q: query })
-  const [hasSearched, setHasSearched] = useState(Boolean(query.trim()))
+  const { user } = useAuth()
+  const stateKey = `collectai-pesquisa-${user?.id}`
+  // voltando da ficha, reabre a pesquisa onde estava; uma busca nova pelo topo vale mais
+  const [kept] = useState(() => (query ? null : JSON.parse(sessionStorage.getItem(stateKey) || 'null')))
+  const lastQuery = useRef(query)
+  const [filters, setFilters] = useState<Filters>(kept?.applied ?? { ...emptyFilters, name: query, q: query })
+  const [applied, setApplied] = useState<Filters>(kept?.applied ?? { ...emptyFilters, name: query, q: query })
+  const [hasSearched, setHasSearched] = useState<boolean>(kept?.hasSearched ?? Boolean(query.trim()))
   const [advanced, setAdvanced] = useState(true)
   const [creditors, setCreditors] = useState<Option[]>([])
   const [portfolios, setPortfolios] = useState<Option[]>([])
   const [tagOptions, setTagOptions] = useState<string[]>([])
   const [rows, setRows] = useState<CustomerResult[]>([])
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [size, setSize] = useState(10)
-  const [sort, setSort] = useState('due_asc')
+  const [page, setPage] = useState<number>(kept?.page ?? 1)
+  const [size, setSize] = useState<number>(kept?.size ?? 10)
+  const [sort, setSort] = useState<string>(kept?.sort ?? 'due_asc')
   const [selected, setSelected] = useState<string[]>([])
-  const { user } = useAuth()
   const [saved, setSaved] = useState<SavedFilter[]>([])
-  const [savedId, setSavedId] = useState('')
+  const [savedId, setSavedId] = useState<string>(kept?.savedId ?? '')
   const [teams, setTeams] = useState<Option[]>([])
   const [allOperators, setAllOperators] = useState<Option[]>([])
   const [batchAction, setBatchAction] = useState('stage')
@@ -153,10 +157,16 @@ export function CustomerSearchPage() {
   const [notice, setNotice] = useState('')
   const [batchBusy, setBatchBusy] = useState(false)
   const [openMenu, setOpenMenu] = useState<string | null>(null)
-  const [loading, setLoading] = useState(Boolean(query.trim()))
+  const [loading, setLoading] = useState(Boolean(query.trim() || kept?.hasSearched))
   const [error, setError] = useState('')
 
   useEffect(() => {
+    sessionStorage.setItem(stateKey, JSON.stringify({ applied, hasSearched, page, size, sort, savedId }))
+  }, [applied, hasSearched, page, size, sort, savedId])
+
+  useEffect(() => {
+    if (lastQuery.current === query) return
+    lastQuery.current = query
     const next = { ...emptyFilters, name: query, q: query }
     setFilters(next)
     setApplied(next)

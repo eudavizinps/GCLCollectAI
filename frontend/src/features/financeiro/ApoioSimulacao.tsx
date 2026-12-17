@@ -1,0 +1,137 @@
+import type { Simulation } from './TelaFinanceiro'
+import { frequencies } from './PropostaAcordo'
+
+const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
+const brl = (value: unknown) => currency.format(Number(value || 0))
+const day = (value: string) => new Date(`${value}T12:00:00`).toLocaleDateString('pt-BR')
+
+export type Limits = {
+  max_installments: string
+  max_discount_principal: string
+  max_discount_fine: string
+  max_discount_interest: string
+  max_discount_fees: string
+  min_installment: string
+  min_down_pct: string
+  approval_pct: string
+}
+
+export function LimitsSummary({ limits, calcDate }: { limits: Limits; calcDate: string }) {
+  return (
+    <p role="status" className="limits-note">
+      <strong>Limites para a seleção</strong> (cálculo em {day(calcDate)}): até{' '}
+      {Number(limits.max_installments)} parcelas de no mínimo {brl(limits.min_installment)}, entrada
+      mínima de {Number(limits.min_down_pct)}% do total. Desconto: principal{' '}
+      {Number(limits.max_discount_principal)}%, multa {Number(limits.max_discount_fine)}%, juros{' '}
+      {Number(limits.max_discount_interest)}%, honorários {Number(limits.max_discount_fees)}%. Esses
+      tetos do credor não podem ser ultrapassados; desconto total acima de{' '}
+      {Number(limits.approval_pct)}% ainda precisa de aprovação.
+    </p>
+  )
+}
+
+export function TitleBreakdown({ simulation }: { simulation: Simulation }) {
+  const cells = (row: Simulation['titles'][number]) => [
+    ['Saldo', brl(row.balance)],
+    ['Multa', brl(row.fine)],
+    ['Juros', brl(row.interest)],
+    ['Honorários', brl(row.fees)],
+    ['Atualizado', brl(row.updated)],
+  ]
+  return (
+    <>
+      <div className="title-scroll">
+      <table className="title-table">
+        <thead>
+          <tr>
+            <th>Título</th>
+            <th>Dias</th>
+            <th>Saldo</th>
+            <th>Multa</th>
+            <th>Juros</th>
+            <th>Honorários</th>
+            <th>Atualizado</th>
+          </tr>
+        </thead>
+        <tbody>
+          {simulation.titles.map((row) => (
+            <tr key={row.receivable_id}>
+              <td>{row.number}</td>
+              <td>{row.days_late}</td>
+              {cells(row).map(([label, value]) => (
+                <td key={label}>{value}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th colSpan={2}>Total</th>
+            <th>{brl(simulation.original)}</th>
+            <th>{brl(simulation.fine)}</th>
+            <th>{brl(simulation.interest)}</th>
+            <th>{brl(simulation.fees)}</th>
+            <th>{brl(simulation.updated)}</th>
+          </tr>
+        </tfoot>
+      </table>
+      </div>
+      <div className="title-cards">
+        {simulation.titles.map((row) => (
+          <details key={row.receivable_id}>
+            <summary>
+              {row.number} · {row.days_late} dias · {brl(row.updated)}
+            </summary>
+            {cells(row).map(([label, value]) => (
+              <div className="schedule-row" key={label}>
+                <span>{label}</span>
+                <strong>{value}</strong>
+              </div>
+            ))}
+          </details>
+        ))}
+      </div>
+    </>
+  )
+}
+
+export type Scenario<P> = { key: string; payload: P; simulation: Simulation }
+
+export function Comparison<P extends { installments: number; frequency: string }>({
+  scenarios,
+  currentKey,
+  busy,
+  onUse,
+}: {
+  scenarios: Scenario<P>[]
+  currentKey: string
+  busy: boolean
+  onUse: (payload: P) => void
+}) {
+  if (!scenarios.length) return null
+  return (
+    <>
+      <h3>Comparação</h3>
+      <div className="scenario-grid">
+        {scenarios.map(({ key, payload, simulation }, index) => {
+          const cash = payload.installments === 1 && !Number(simulation.down_payment)
+          const stale = key !== currentKey
+          return (
+            <section key={index} aria-label={`Cenário ${index + 1}`}>
+              <strong>{cash ? 'À vista' : `${payload.installments}x ${frequencies[payload.frequency as keyof typeof frequencies]}`}</strong>
+              <span>Total {brl(simulation.total)}</span>
+              <span>Desconto {brl(simulation.discount)}</span>
+              <span>Entrada {brl(simulation.down_payment)}</span>
+              <span>1º vencimento {day(simulation.schedule[0].due_date)}</span>
+              {simulation.requires_approval && <span>Requer aprovação</span>}
+              {stale && <span role="status">Desatualizado: a seleção, a data ou a regra mudou</span>}
+              <button type="button" className="secondary-button" disabled={busy || stale} onClick={() => onUse(payload)}>
+                Usar esta condição
+              </button>
+            </section>
+          )
+        })}
+      </div>
+    </>
+  )
+}
