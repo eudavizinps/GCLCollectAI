@@ -1,7 +1,8 @@
 """Authoritative Decimal calculations shared by API and demo agents."""
 
+from calendar import monthrange
 from datetime import date, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 
 from fastapi import HTTPException
 
@@ -27,6 +28,7 @@ DEFAULT_REASONS = (
     "outro",
 )
 BREAK_REASONS = ("atraso_parcela", "desistencia", "renegociacao", "outro")
+CALC_VERSION = 2  # 2: composição líquida por título gravada na proposta
 APPROVAL_PCT = Decimal("20")  # desconto total acima disso vai para aprovação
 COMPONENTS = {"principal": "principal", "fine": "multa", "interest": "juros", "fees": "honorários"}
 # valem quando o credor não define a regra
@@ -111,6 +113,25 @@ def percent(value: Decimal, pct: Decimal) -> Decimal:
     return (value * pct / 100).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
+def spread(values: list[Decimal], pct: Decimal) -> list[Decimal]:
+    """Percentual em cada título; os centavos que faltam para o total vão aos primeiros."""
+    shares = [percent(value, pct) for value in values]
+    rest = percent(sum(values, ZERO), pct) - sum(shares, ZERO)
+    step = CENT.copy_sign(rest)
+    for index, value in enumerate(values):
+        if rest and value:
+            shares[index] += step
+            rest -= step
+    return shares
+
+
+def add_months(start: date, months: int) -> date:
+    """Mesmo dia do mês; se o mês não tiver o dia, o último."""
+    year, month = divmod(start.month - 1 + months, 12)
+    year, month = start.year + year, month + 1
+    return date(year, month, min(start.day, monthrange(year, month)[1]))
+
+
 def charges(balance: Decimal, due_date: date, today: date, rules: dict = DEFAULT_RULES) -> dict:
     """Encargos de um título vencido; título em dia não tem encargos."""
     days = max((today - due_date).days, 0)
@@ -161,6 +182,7 @@ def simulate(
         get_scoped(db, "receivables", title_id, tenant_id)
         for title_id in receivable_ids
     ]
+    titles.sort(key=lambda t: (t.get("due_date", ""), t["id"]))
     reservations = reserved or set()
     for title in titles:
         if title["customer_id"] != customer_id:
@@ -191,12 +213,20 @@ def simulate(
     fees = sum((c["fees"] for c in per_title), ZERO)
     updated = original + fine + interest + fees
     if component_discounts:
-        amounts_by_component = {"principal": original, "fine": fine, "interest": interest, "fees": fees}
-        discount = sum((percent(amounts_by_component[c], pcts[c]) for c in COMPONENTS), ZERO)
+        columns = {
+            "principal": [money(t["balance"]) for t in titles],
+            **{key: [c[key] for c in per_title] for key in ("fine", "interest", "fees")},
+        }
+        shares = [sum(row, ZERO) for row in zip(*(spread(columns[c], pcts[c]) for c in COMPONENTS))]
+        discount = sum(shares, ZERO)
         requires_approval = discount > percent(updated, APPROVAL_PCT)
         discount_pct = (discount * 100 / updated).quantize(CENT, rounding=ROUND_HALF_UP)
     else:
-        discount = percent(updated, discount_pct)
+        shares = spread(
+            [money(t["balance"]) + c["fine"] + c["interest"] + c["fees"] for t, c in zip(titles, per_title)],
+            discount_pct,
+        )
+        discount = sum(shares, ZERO)
         requires_approval = discount_pct > APPROVAL_PCT
     total = updated - discount
     down_payment = money(down_payment)
@@ -213,10 +243,19 @@ def simulate(
     min_installment = money(limits["min_installment"])
     if remaining / installments < min_installment:
         raise HTTPException(422, f"Parcela mínima: R$ {min_installment}".replace(".", ","))
-    base = (remaining / installments).quantize(CENT, rounding=ROUND_HALF_UP)
-    amounts = [base] * installments
-    amounts[-1] = remaining - sum(amounts[:-1])
+    # nenhuma parcela fica abaixo do piso: as primeiras recebem os centavos que sobram
+    base = (remaining / installments).quantize(CENT, rounding=ROUND_DOWN)
+    extra = int((remaining - base * installments) / CENT)
+    amounts = [base + CENT] * extra + [base] * (installments - extra)
     interval = INTERVAL_DAYS[frequency]
+    # mesmo dia do mês só quando todos os credores da proposta definem
+    anniversary = interval % 30 == 0 and all(
+        c.get("due_rule") == "mesmo_dia" for c in title_creditors(db, tenant_id, customer, titles)
+    )
+
+    def due_after(steps: int) -> date:
+        return add_months(first_due, interval // 30 * steps) if anniversary else first_due + timedelta(days=interval * steps)
+
     schedule = []
     if down_payment:
         schedule.append(
@@ -227,7 +266,7 @@ def simulate(
             }
         )
     for index, amount in enumerate(amounts):
-        due = first_due + timedelta(days=interval * (index + (1 if down_payment else 0)))
+        due = due_after(index + (1 if down_payment else 0))
         schedule.append(
             {"number": index + 1, "due_date": due.isoformat(), "amount": str(amount)}
         )
@@ -258,9 +297,15 @@ def simulate(
                 "interest": str(c["interest"]),
                 "fees": str(c["fees"]),
                 "updated": str(money(t["balance"]) + c["fine"] + c["interest"] + c["fees"]),
+                "discount": str(share),
+                "net": str(money(t["balance"]) + c["fine"] + c["interest"] + c["fees"] - share),
             }
-            for t, c in zip(titles, per_title)
+            for t, c, share in zip(titles, per_title, shares)
         ],
+        "calc_version": CALC_VERSION,
+        "rules": [{"receivable_id": t["id"], **{k: str(v) for k, v in rule.items()}} for t, rule in zip(titles, rules)],
+        "limits": {k: str(v) for k, v in limits.items()},
+        "due_rule": "mesmo_dia" if anniversary else "intervalo",
         "requires_approval": requires_approval,
         "policy": (
             f"Até {max_installments} parcelas, mínimo de R$ {min_installment}. Limites de desconto: "

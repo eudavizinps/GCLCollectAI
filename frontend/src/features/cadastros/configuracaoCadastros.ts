@@ -81,6 +81,8 @@ export const resources: Record<string, ResourceConfig> = {
       { key: 'min_down_pct', label: 'Entrada mínima % (padrão 0)', type: 'number' },
       { key: 'max_installments', label: 'Máximo de parcelas (padrão 12)', type: 'number' },
       { key: 'min_installment', label: 'Parcela mínima R$ (padrão 50)', type: 'number' },
+      { key: 'due_rule', label: 'Vencimento mensal (sem seleção: a cada 30 dias)', type: 'select',
+        options: [{ value: 'mesmo_dia', label: 'Mesmo dia do mês' }] },
       { key: 'payment_instructions', label: 'Instruções de pagamento', type: 'textarea' },
       status,
     ],

@@ -133,7 +133,7 @@ def terms(proposal: dict) -> str:
     down = money(proposal["down_payment"])
     values = f"{len(parts)} parcela(s) de {brl(parts[0]['amount'])}"
     if parts[-1]["amount"] != parts[0]["amount"]:
-        values += f" (a última de {brl(parts[-1]['amount'])})"
+        values = f"{len(parts)} parcela(s) de {brl(parts[-1]['amount'])} a {brl(parts[0]['amount'])}"
     if not down and len(parts) == 1:
         values = f"pagamento à vista de {brl(parts[0]['amount'])}"
     elif down:
