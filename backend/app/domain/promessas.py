@@ -32,6 +32,15 @@ def reconcile_promises(occurrences: list, payments: list, today: str) -> dict:
         }
         groups[occurrence["customer_id"]].append(row)
 
+    # Promessa feita depois que a anterior venceu, sobre os mesmos títulos, a substitui.
+    for rows in groups.values():
+        for row in rows:
+            row["replaced_at"] = min((
+                new["start"] for new in rows
+                if new["start"] > row["start"] and new["start"].astimezone(BR_TZ).date().isoformat() > row["due"]
+                and (not row["titles"] or not new["titles"] or row["titles"] & new["titles"])
+            ), default=None)
+
     confirmed = sorted((p for p in payments if p.get("status") == "confirmed" and p.get("confirmed_at")
                         and p["customer_id"] in groups), key=lambda p: (instant(p["confirmed_at"]), p.get("id", "")))
     for payment in confirmed:
@@ -40,7 +49,8 @@ def reconcile_promises(occurrences: list, payments: list, today: str) -> dict:
         if day > today:
             continue
         open_rows = [r for r in groups[payment["customer_id"]] if r["start"] <= at
-                     and (r["amount"] <= 0 or r["paid"] < r["amount"])]
+                     and (r["amount"] <= 0 or r["paid"] < r["amount"])
+                     and (not r["replaced_at"] or at < r["replaced_at"])]
         # Um lançamento antigo pode não identificar o título. Nesse caso só uma
         # promessa geral e inequívoca pode receber o valor.
         portions = payment.get("allocations") or [{"amount": payment.get("amount")}]
@@ -66,6 +76,7 @@ def reconcile_promises(occurrences: list, payments: list, today: str) -> dict:
             amount, paid = row["amount"], row["paid"]
             remaining = amount - paid
             overdue = today > row["due"] and remaining > 0
+            replaced = row["replaced_at"] is not None and remaining > 0
             if amount <= 0:
                 status = "review"
             elif remaining == 0:
@@ -77,6 +88,7 @@ def reconcile_promises(occurrences: list, payments: list, today: str) -> dict:
             results[row["id"]] = {
                 "promise_status": status, "promise_paid": str(paid),
                 "promise_remaining": str(remaining) if amount > 0 else None,
-                "promise_overdue": overdue, "promise_review": row["review"],
+                "promise_overdue": overdue and not replaced, "promise_review": row["review"],
+                "promise_replaced": replaced,
             }
     return results
