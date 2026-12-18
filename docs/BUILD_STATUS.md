@@ -1,5 +1,11 @@
 # Estado do build — 01/11/2026
 
+## Régua: prévia de regra de fila — 18/12/2026
+
+Na pesquisa de clientes, admin e supervisor simulam a regra "marcar como prioridade" sobre os filtros aplicados: quantos entrariam, quantos já são prioridade, exclusões por motivo (suspenso, finalizado, não ligar, sem saldo, carteira sem equipe) e exemplos. A prévia não grava nada e não há execução nesta entrega. Ficam para depois: janela de horário, responsável, execução com histórico, mensagens (etapa 6) e meios de pagamento (etapa 7).
+
+Passaram 64 testes do backend e `npm run build`. Conferida no Edge como admin; operador recebe 403.
+
 ## Transições do acordo — 17/12/2026
 
 Testes de confirmação repetida, quebra com dois títulos, estorno depois da quebra e recusa sem gravar nada. Correção: estornar um pagamento de acordo quebrado não o reativa mais; os títulos voltam ao saldo original menos o que segue pago, e o estorno é recusado se o título já estiver em outro acordo.
