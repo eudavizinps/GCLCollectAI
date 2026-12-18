@@ -9,6 +9,7 @@ import { get, post, type Paged, type User } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
 import { qualificationLabels, stageLabels, tagSuggestions } from './classificacao'
 import { Distribution } from './Distribuicao'
+import { RulePreview } from './PreviaRegua'
 
 type Filters = {
   q: string
@@ -424,6 +425,8 @@ export function CustomerSearchPage() {
 
     {user?.role !== 'operator' && <Distribution portfolios={portfolios} operators={allOperators}
       onApplied={() => setApplied({ ...applied })} />}
+    {user?.role !== 'operator' && hasSearched && <RulePreview filters={Object.fromEntries(
+      Object.entries(applied).filter(([key, value]) => value && !(key === 'name' && applied.q === applied.name)))} />}
 
     {error && !hasSearched && <div className="error-banner" role="alert">{error}</div>}
     {hasSearched && <section className="customer-results-panel" aria-label="Resultado da pesquisa">

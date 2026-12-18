@@ -66,6 +66,7 @@ O perfil `superadmin` permanece no código legado, mas não pode iniciar sessão
 | Auditoria | Implementação básica | `backend/app/domain/comum.py` |
 | Regras de negociação por credor e cálculo por título | Implementado | `backend/app/domain/financial.py` e cadastro de credores |
 | Simulação a partir da ficha, limites antecipados e comparação de duas condições | Implementado | `frontend/src/features/financeiro` e `GET /customers/{id}/negotiation-limits` |
+| Prévia de regra de fila sobre a pesquisa (sem execução) | Implementado | `backend/app/modules/regua.py` e `frontend/src/features/cadastros/PreviaRegua.tsx` |
 | Composição por título no aceite, centavos, calendário por credor e validade da proposta | Implementado | `backend/app/domain/financial.py` e `backend/app/modules/financeiro.py` |
 | Agentes demonstrativos com títulos, condições comparadas e rascunhos por finalidade | Implementado | `backend/app/modules/assistente.py` e `frontend/src/features/agentes_ia` |
 | Promessas, alegação de pagamento e linha do tempo na ficha | Implementado | `frontend/src/features/cadastros/LinhaDoTempo.tsx` |

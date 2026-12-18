@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.configuracao import DATA_PATH, FRONTEND_ORIGIN
-from app.modules import administracao, autenticacao, cadastros, financeiro, indicadores_ia, pesquisa_clientes
+from app.modules import administracao, autenticacao, cadastros, financeiro, indicadores_ia, pesquisa_clientes, regua
 
 CLOUDFLARE_RUNTIME = False
 
@@ -53,6 +53,7 @@ for router in (
     indicadores_ia.router,
     administracao.router,
     pesquisa_clientes.router,
+    regua.router,
     cadastros.router,
 ):
     app.include_router(router, prefix="/api/v1")
