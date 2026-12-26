@@ -358,7 +358,7 @@ export function CustomerRecordPage({ id }: { id: string }) {
           </Panel>
           <Panel title="Últimos Pagamentos" icon={CreditCard} action={tab === 'overview' && <button onClick={() => setTab('contracts')}>Ver todos</button>}>
             {payments.length ? <div className="customer-record-table-scroll"><table><thead><tr><th>Data</th><th>Valor</th><th>Forma</th><th>Status</th></tr></thead><tbody>
-              {(tab === 'overview' ? payments.slice(0, 3) : payments).map((payment) => <tr key={payment.id}><td>{date(payment.confirmed_at || payment.created_at)}</td><td>{money(payment.amount)}</td><td>{text(payment.method)} · lançamento interno</td><td>{statusLabel[String(payment.status)] || text(payment.status)}</td></tr>)}
+              {(tab === 'overview' ? payments.slice(0, 3) : payments).map((payment) => <tr key={payment.id}><td>{date(payment.confirmed_at || payment.created_at)}</td><td>{money(payment.amount)}</td><td>{text(payment.method)} · {payment.origin === 'pix_simulado' ? 'Pix simulado' : 'lançamento interno'}</td><td>{statusLabel[String(payment.status)] || text(payment.status)}</td></tr>)}
             </tbody></table></div> : <p className="customer-record-empty">Nenhum pagamento registrado.</p>}
           </Panel>
         </>}

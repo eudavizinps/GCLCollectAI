@@ -731,12 +731,16 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
             )}
           </div>
         )}
-        {section === 'agreements' && <AgreementPix key={detail.id} agreement={detail} />}
+        {section === 'agreements' && <AgreementPix key={detail.id} agreement={detail} onChanged={reload} />}
         {section === 'payments' && (
           <div className="panel">
             <h2>Pagamento demonstrativo</h2>
             <p>Nenhuma transação bancária real foi executada.</p>
-            <p>Origem: lançamento interno, registrado por um usuário. Não veio de um instrumento de cobrança.</p>
+            <p>
+              {detail.origin === 'pix_simulado'
+                ? `Origem: Pix simulado ${String(detail.reference)}, conciliado a partir do retorno do provedor.`
+                : 'Origem: lançamento interno, registrado por um usuário. Não veio de um instrumento de cobrança.'}
+            </p>
             <div className="inline-actions">
               {detail.status === 'pending' && supervisor && (
                 <button
