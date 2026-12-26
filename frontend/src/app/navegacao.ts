@@ -23,6 +23,7 @@ import {
   Settings,
   CircleUserRound,
   Gauge,
+  Megaphone,
 } from 'lucide-react'
 
 export const navigation = [
@@ -52,6 +53,7 @@ export const navigation = [
       { path: '/app/negociacoes', label: 'Negociações', icon: Handshake },
       { path: '/app/acordos', label: 'Acordos', icon: BadgeCheck },
       { path: '/app/pagamentos', label: 'Pagamentos', icon: CreditCard },
+      { path: '/app/campanhas', label: 'Campanhas', icon: Megaphone },
     ],
   },
   {

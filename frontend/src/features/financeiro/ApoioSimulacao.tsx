@@ -16,6 +16,19 @@ export type Limits = {
   min_installment: string
   min_down_pct: string
   approval_pct: string
+  campaigns?: Applied[]
+}
+
+export type Applied = { receivable_id: string; name: string; version: number; why: string }
+
+export function CampaignNote({ campaigns, numbers }: { campaigns?: Applied[]; numbers?: Record<string, string> }) {
+  if (!campaigns?.length) return null
+  return (
+    <p role="status" className="limits-note">
+      <strong>Campanha aplicada:</strong>{' '}
+      {campaigns.map((c) => `${c.name} (v${c.version}) em ${numbers?.[c.receivable_id] ?? 'título'}: ${c.why}`).join('; ')}.
+    </p>
+  )
 }
 
 export function LimitsSummary({ limits, calcDate }: { limits: Limits; calcDate: string }) {
@@ -33,6 +46,7 @@ export function LimitsSummary({ limits, calcDate }: { limits: Limits; calcDate: 
 }
 
 export function TitleBreakdown({ simulation }: { simulation: Simulation }) {
+  const numbers = Object.fromEntries(simulation.titles.map((t) => [t.receivable_id, t.number]))
   const cells = (row: Simulation['titles'][number]) => [
     ['Saldo', brl(row.balance)],
     ['Multa', brl(row.fine)],
@@ -44,6 +58,7 @@ export function TitleBreakdown({ simulation }: { simulation: Simulation }) {
   ]
   return (
     <>
+      <CampaignNote campaigns={simulation.campaigns} numbers={numbers} />
       <div className="title-scroll">
       <table className="title-table">
         <caption>Valores em R$</caption>

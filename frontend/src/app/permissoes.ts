@@ -8,6 +8,7 @@ export function canAccessPath(role: string, path: string): boolean {
   if (
     path.startsWith('/app/dashboard') ||
     path.startsWith('/app/relatorios') ||
+    path.startsWith('/app/campanhas') ||
     path.startsWith('/app/analytics')
   )
     return role !== 'operator'

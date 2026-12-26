@@ -6,6 +6,7 @@ from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 
 from fastapi import HTTPException
 
+from app.domain import campanhas
 from app.domain.comum import get_scoped, now, scoped
 
 CENT = Decimal("0.01")
@@ -76,8 +77,30 @@ def title_creditors(db: dict, tenant_id: str, customer: dict, titles: list[dict]
     return result
 
 
-def title_rules(db: dict, tenant_id: str, customer: dict, titles: list[dict]) -> list[dict]:
-    return [creditor_rules(c) for c in title_creditors(db, tenant_id, customer, titles)]
+def title_policies(
+    db: dict, tenant_id: str, customer: dict, titles: list[dict],
+    today: date | None = None, calc_date: date | None = None,
+) -> list[tuple[dict, dict | None]]:
+    """Regra efetiva de cada título (credor + campanha vencedora) e a explicação da campanha, se houve."""
+    today = today or date.today()
+    calc_date = calc_date or today
+    result = []
+    for title, creditor in zip(titles, title_creditors(db, tenant_id, customer, titles)):
+        rules = creditor_rules(creditor)
+        found = campanhas.applicable(
+            db, tenant_id, creditor.get("id", ""), date.fromisoformat(title["due_date"]), today, calc_date)
+        if found:
+            result.append((campanhas.with_overrides(rules, found[0]), campanhas.explain(title["id"], found[0], found[1:])))
+        else:
+            result.append((rules, None))
+    return result
+
+
+def title_rules(
+    db: dict, tenant_id: str, customer: dict, titles: list[dict],
+    today: date | None = None, calc_date: date | None = None,
+) -> list[dict]:
+    return [rules for rules, _ in title_policies(db, tenant_id, customer, titles, today, calc_date)]
 
 
 def reserved_titles(db: dict, tenant_id: str) -> set[str]:
@@ -191,7 +214,8 @@ def simulate(
         if reason:
             status = 409 if title["id"] in reservations else 422
             raise HTTPException(status, f"Título {title.get('number') or title['id']}: {reason}")
-    rules = title_rules(db, tenant_id, customer, titles)
+    policies = title_policies(db, tenant_id, customer, titles, today, calc_date)
+    rules = [rule for rule, _ in policies]
     limits = strictest(rules)
     max_installments = int(limits["max_installments"])
     if not 1 <= installments <= max_installments:
@@ -303,6 +327,7 @@ def simulate(
             for t, c, share in zip(titles, per_title, shares)
         ],
         "calc_version": CALC_VERSION,
+        "campaigns": [applied for _, applied in policies if applied],
         "rules": [{"receivable_id": t["id"], **{k: str(v) for k, v in rule.items()}} for t, rule in zip(titles, rules)],
         "limits": {k: str(v) for k, v in limits.items()},
         "due_rule": "mesmo_dia" if anniversary else "intervalo",
