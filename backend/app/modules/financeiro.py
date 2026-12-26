@@ -374,6 +374,47 @@ class PaymentInput(BaseModel):
     installment: int | None = None
 
 
+def register_payment(
+    db: dict, user: dict, agreement: dict, amount, method: str,
+    reference: str = "", installment: int | None = None, extra: dict | None = None,
+) -> dict:
+    """Pagamento pendente de confirmação; `extra` marca a origem (lançamento interno quando vazio)."""
+    amount = money(amount)
+    if (
+        agreement["status"] != "active"
+        or amount <= 0
+        or amount > money(agreement["balance"])
+    ):
+        raise HTTPException(422, "Pagamento excede o saldo ou acordo está inativo")
+    if method not in (
+        "pix",
+        "boleto",
+        "transferencia",
+        "cartao",
+        "dinheiro",
+        "outro",
+    ):
+        raise HTTPException(422, "Método inválido")
+    if installment is not None and amount > open_amount(agreement, installment):
+        raise HTTPException(422, "Pagamento excede o valor em aberto da parcela")
+    item = {
+        "id": new_id(),
+        "tenant_id": user["tenant_id"],
+        "agreement_id": agreement["id"],
+        "customer_id": agreement["customer_id"],
+        "amount": str(amount),
+        "method": method,
+        "reference": reference,
+        "installment": installment,
+        "status": "pending",
+        "created_at": now(),
+        **(extra or {}),
+    }
+    db["records"].setdefault("payments", []).append(item)
+    audit(db, user, "create", "payments", item["id"], "Pagamento demonstrativo")
+    return item
+
+
 @router.post("/payments")
 def create_payment(
     payload: PaymentInput,
@@ -381,105 +422,76 @@ def create_payment(
 ):
     def operation(db):
         agreement = require_record_access(db, "agreements", payload.agreement_id, user)
-        amount = money(payload.amount)
-        if (
-            agreement["status"] != "active"
-            or amount <= 0
-            or amount > money(agreement["balance"])
-        ):
-            raise HTTPException(422, "Pagamento excede o saldo ou acordo está inativo")
-        if payload.method not in (
-            "pix",
-            "boleto",
-            "transferencia",
-            "cartao",
-            "dinheiro",
-            "outro",
-        ):
-            raise HTTPException(422, "Método inválido")
-        if payload.installment is not None and amount > open_amount(agreement, payload.installment):
-            raise HTTPException(422, "Pagamento excede o valor em aberto da parcela")
-        item = {
-            "id": new_id(),
-            "tenant_id": user["tenant_id"],
-            "agreement_id": payload.agreement_id,
-            "customer_id": agreement["customer_id"],
-            "amount": str(amount),
-            "method": payload.method,
-            "reference": payload.reference,
-            "installment": payload.installment,
-            "status": "pending",
-            "created_at": now(),
-        }
-        db["records"].setdefault("payments", []).append(item)
-        audit(db, user, "create", "payments", item["id"], "Pagamento demonstrativo")
-        return item
+        return register_payment(
+            db, user, agreement, payload.amount, payload.method, payload.reference, payload.installment
+        )
 
     return change(operation)
+
+
+def confirm_in(db: dict, user: dict, item_id: str):
+    payment = get_scoped(db, "payments", item_id, user["tenant_id"])
+    if payment["status"] == "confirmed":
+        return payment
+    if payment["status"] != "pending":
+        raise HTTPException(409, "Pagamento não pode ser confirmado")
+    agreement = get_scoped(
+        db, "agreements", payment["agreement_id"], user["tenant_id"]
+    )
+    amount = money(payment["amount"])
+    if amount > money(agreement["balance"]):
+        raise HTTPException(409, "Saldo insuficiente para confirmação")
+    chosen = payment.get("installment")
+    if chosen is not None and amount > open_amount(agreement, chosen):
+        raise HTTPException(409, "A parcela escolhida não comporta mais este valor")
+    agreement["paid"] = str(money(agreement["paid"]) + amount)
+    agreement["balance"] = str(money(agreement["balance"]) - amount)
+    agreement["status"] = "paid" if money(agreement["balance"]) == 0 else "active"
+    remaining = amount
+    installment_allocations = []
+    # a parcela escolhida recebe primeiro; as demais seguem a ordem
+    for installment in sorted(agreement["schedule"], key=lambda p: p["number"] != chosen):
+        due = money(installment["amount"]) - money(installment["paid"])
+        allocated = min(remaining, due)
+        installment["paid"] = str(money(installment["paid"]) + allocated)
+        if allocated:
+            installment_allocations.append(
+                {"number": installment["number"], "amount": str(allocated)}
+            )
+        remaining -= allocated
+        if remaining == 0:
+            break
+    remaining = amount
+    allocations = []
+    for title_id in agreement["receivable_ids"]:
+        title = get_scoped(db, "receivables", title_id, user["tenant_id"])
+        allocated = min(remaining, money(title["balance"]))
+        title["balance"] = str(money(title["balance"]) - allocated)
+        title["status"] = "paid" if money(title["balance"]) == 0 else "in_agreement"
+        if allocated:
+            allocations.append(
+                {"receivable_id": title_id, "amount": str(allocated)}
+            )
+        remaining -= allocated
+        if remaining == 0:
+            break
+    payment["allocations"] = allocations
+    payment["installment_allocations"] = installment_allocations
+    payment["status"] = "confirmed"
+    payment["confirmed_at"] = now()
+    audit(db, user, "confirm", "payments", item_id)
+    notify(
+        db,
+        user["tenant_id"],
+        "Pagamento demonstrativo confirmado",
+        "/app/pagamentos",
+    )
+    return payment
 
 
 @router.post("/payments/{item_id}/confirm")
 def confirm_payment(item_id: str, user: dict = Depends(require("admin", "supervisor"))):
-    def operation(db):
-        payment = get_scoped(db, "payments", item_id, user["tenant_id"])
-        if payment["status"] == "confirmed":
-            return payment
-        if payment["status"] != "pending":
-            raise HTTPException(409, "Pagamento não pode ser confirmado")
-        agreement = get_scoped(
-            db, "agreements", payment["agreement_id"], user["tenant_id"]
-        )
-        amount = money(payment["amount"])
-        if amount > money(agreement["balance"]):
-            raise HTTPException(409, "Saldo insuficiente para confirmação")
-        chosen = payment.get("installment")
-        if chosen is not None and amount > open_amount(agreement, chosen):
-            raise HTTPException(409, "A parcela escolhida não comporta mais este valor")
-        agreement["paid"] = str(money(agreement["paid"]) + amount)
-        agreement["balance"] = str(money(agreement["balance"]) - amount)
-        agreement["status"] = "paid" if money(agreement["balance"]) == 0 else "active"
-        remaining = amount
-        installment_allocations = []
-        # a parcela escolhida recebe primeiro; as demais seguem a ordem
-        for installment in sorted(agreement["schedule"], key=lambda p: p["number"] != chosen):
-            due = money(installment["amount"]) - money(installment["paid"])
-            allocated = min(remaining, due)
-            installment["paid"] = str(money(installment["paid"]) + allocated)
-            if allocated:
-                installment_allocations.append(
-                    {"number": installment["number"], "amount": str(allocated)}
-                )
-            remaining -= allocated
-            if remaining == 0:
-                break
-        remaining = amount
-        allocations = []
-        for title_id in agreement["receivable_ids"]:
-            title = get_scoped(db, "receivables", title_id, user["tenant_id"])
-            allocated = min(remaining, money(title["balance"]))
-            title["balance"] = str(money(title["balance"]) - allocated)
-            title["status"] = "paid" if money(title["balance"]) == 0 else "in_agreement"
-            if allocated:
-                allocations.append(
-                    {"receivable_id": title_id, "amount": str(allocated)}
-                )
-            remaining -= allocated
-            if remaining == 0:
-                break
-        payment["allocations"] = allocations
-        payment["installment_allocations"] = installment_allocations
-        payment["status"] = "confirmed"
-        payment["confirmed_at"] = now()
-        audit(db, user, "confirm", "payments", item_id)
-        notify(
-            db,
-            user["tenant_id"],
-            "Pagamento demonstrativo confirmado",
-            "/app/pagamentos",
-        )
-        return payment
-
-    return change(operation)
+    return change(lambda db: confirm_in(db, user, item_id))
 
 
 def restore_after_break(db: dict, tenant_id: str, agreement: dict, reversed_payment: dict) -> None:
@@ -499,44 +511,45 @@ def restore_after_break(db: dict, tenant_id: str, agreement: dict, reversed_paym
         title["status"] = "paid" if money(title["balance"]) == 0 else "open"
 
 
+def reverse_in(db: dict, user: dict, item_id: str):
+    payment = get_scoped(db, "payments", item_id, user["tenant_id"])
+    if payment["status"] != "confirmed":
+        raise HTTPException(409, "Somente pagamento confirmado pode ser estornado")
+    agreement = get_scoped(
+        db, "agreements", payment["agreement_id"], user["tenant_id"]
+    )
+    amount = money(payment["amount"])
+    agreement["paid"] = str(money(agreement["paid"]) - amount)
+    agreement["balance"] = str(money(agreement["balance"]) + amount)
+    broken = agreement["status"] == "broken"
+    if broken:
+        # acordo quebrado continua quebrado; os títulos voltam a "original menos o que segue pago"
+        restore_after_break(db, user["tenant_id"], agreement, payment)
+    else:
+        agreement["status"] = "active"
+    for allocation in payment.get("installment_allocations", []):
+        installment = next(
+            part
+            for part in agreement["schedule"]
+            if part["number"] == allocation["number"]
+        )
+        installment["paid"] = str(
+            money(installment["paid"]) - money(allocation["amount"])
+        )
+    for allocation in [] if broken else payment.get("allocations", []):
+        title = get_scoped(
+            db, "receivables", allocation["receivable_id"], user["tenant_id"]
+        )
+        title["balance"] = str(
+            money(title["balance"]) + money(allocation["amount"])
+        )
+        title["status"] = "in_agreement"
+    payment["status"] = "reversed"
+    payment["reversed_at"] = now()
+    audit(db, user, "reverse", "payments", item_id)
+    return payment
+
+
 @router.post("/payments/{item_id}/reverse")
 def reverse_payment(item_id: str, user: dict = Depends(require("admin", "supervisor"))):
-    def operation(db):
-        payment = get_scoped(db, "payments", item_id, user["tenant_id"])
-        if payment["status"] != "confirmed":
-            raise HTTPException(409, "Somente pagamento confirmado pode ser estornado")
-        agreement = get_scoped(
-            db, "agreements", payment["agreement_id"], user["tenant_id"]
-        )
-        amount = money(payment["amount"])
-        agreement["paid"] = str(money(agreement["paid"]) - amount)
-        agreement["balance"] = str(money(agreement["balance"]) + amount)
-        broken = agreement["status"] == "broken"
-        if broken:
-            # acordo quebrado continua quebrado; os títulos voltam a "original menos o que segue pago"
-            restore_after_break(db, user["tenant_id"], agreement, payment)
-        else:
-            agreement["status"] = "active"
-        for allocation in payment.get("installment_allocations", []):
-            installment = next(
-                part
-                for part in agreement["schedule"]
-                if part["number"] == allocation["number"]
-            )
-            installment["paid"] = str(
-                money(installment["paid"]) - money(allocation["amount"])
-            )
-        for allocation in [] if broken else payment.get("allocations", []):
-            title = get_scoped(
-                db, "receivables", allocation["receivable_id"], user["tenant_id"]
-            )
-            title["balance"] = str(
-                money(title["balance"]) + money(allocation["amount"])
-            )
-            title["status"] = "in_agreement"
-        payment["status"] = "reversed"
-        payment["reversed_at"] = now()
-        audit(db, user, "reverse", "payments", item_id)
-        return payment
-
-    return change(operation)
+    return change(lambda db: reverse_in(db, user, item_id))

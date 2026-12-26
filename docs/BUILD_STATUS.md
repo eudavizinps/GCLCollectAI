@@ -1,5 +1,21 @@
 # Estado do build — 01/11/2026
 
+## Pix: retorno do provedor, liquidação e conciliação (etapa 7B) — 26/12/2026
+
+O provedor continua simulado. Admin ou supervisor envia o retorno de um Pix (no acordo, "Retorno do provedor (simulado)"): recebimento ou estorno, valor e um identificador de evento. Nada sai do ambiente e não há webhook assinado.
+
+Liquidação: se o Pix está aguardando pagamento, o valor é igual ao do instrumento, cabe no que a parcela ainda deve e o acordo está ativo, o sistema registra o pagamento (origem "Pix simulado") e o confirma pelo mesmo caminho do pagamento interno; saldo e parcela mudam uma vez e a alocação por parcela é a de sempre. O Pix passa a "Pago e conciliado".
+
+Vai para revisão, sem mexer em saldo: valor diferente do instrumento (inclui pagamento parcial), Pix cancelado ou expirado, vínculo não encontrado (referência desconhecida ou de outro cliente da organização), Pix já liquidado, estorno que não bate com o que foi pago. O evento guarda o valor original e notifica; admin ou supervisor aceita (liquida ou estorna com o valor recebido) ou rejeita, com justificativa, e tudo é auditado. Impedimentos duros (Pix já pago, acordo inativo, valor acima do devido, sem vínculo) não podem ser aceitos, só rejeitados.
+
+Evento repetido (mesmo identificador) não altera nada e responde "repetido". Estorno de Pix conciliado reverte o pagamento pelo caminho do estorno existente e o Pix fica "Estornado"; só estorno total.
+
+Onde ver: acordo (simulador e lista com "conciliado: Parcela X, R$ ..."), Pagamentos > Pix (revisão de eventos) e a origem do pagamento no detalhe, na ficha e na linha do tempo.
+
+Passaram 92 testes do backend (10 em instrumentos, 5 novos nesta etapa) e `npm run build`. Conferida no Edge como admin: valor divergente em revisão, mesmo evento repetido ignorado, valor correto liquidando e saldo atualizando na tela, estorno devolvendo saldo e acordo ativo.
+
+Não verificado no navegador: botões Aceitar/Rejeitar da revisão (usam janela de justificativa). Fica para provedor real: retorno assinado, expiração gravada por rotina, estorno parcial.
+
 ## Instrumento de cobrança Pix, modelo e consulta (etapa 7A) — 26/12/2026
 
 No acordo ativo, "Cobrança por Pix (simulado)" gera um instrumento vinculado a uma parcela: valor em aberto da parcela naquele momento, vencimento, expiração (3 dias depois do vencimento, ou de hoje se já venceu), referência externa fictícia, texto "copia e cola" fictício (`PIX-SIMULADO-...`, não é código de pagamento real), origem `simulado`, situação e última atualização. Situações: aguardando pagamento, expirado e cancelado; a expiração é lida da data, sem rotina que a grave. Uma parcela só tem um Pix aguardando pagamento por vez; cancelar libera gerar outro. Parcela paga e acordo inativo não geram.
