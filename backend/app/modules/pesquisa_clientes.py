@@ -134,7 +134,7 @@ def customer_record(customer_id: str, user: dict = Depends(current_user)):
     )
     related = {
         resource: [item for item in scoped(db, resource, tenant_id) if item.get("customer_id") == customer_id]
-        for resource in ("contracts", "receivables", "agreements", "payments", "occurrences")
+        for resource in ("contracts", "receivables", "agreements", "payments", "occurrences", "messages")
     }
     titles = related["receivables"]
     open_titles = [item for item in titles if Decimal(str(item.get("balance", "0"))) > 0]

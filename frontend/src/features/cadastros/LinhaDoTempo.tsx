@@ -4,6 +4,7 @@ import { Pin } from 'lucide-react'
 import { post, type RecordItem } from '../../servicos/api'
 import { useAuth } from '../../app/ContextoAutenticacao'
 import { formatDuration, resultLabel } from '../cobrancas/PainelAtendimento'
+import { stateLabels, type Message } from './PainelMensagens'
 
 const kinds = {
   acionamento: 'Acionamentos',
@@ -11,6 +12,7 @@ const kinds = {
   alegacao: 'Alegações de pagamento',
   acordo: 'Acordos',
   pagamento: 'Pagamentos',
+  mensagem: 'Mensagens',
 }
 type Kind = keyof typeof kinds
 
@@ -43,12 +45,13 @@ type Props = {
   occurrences: RecordItem[]
   agreements: RecordItem[]
   payments: RecordItem[]
+  messages?: Message[]
   canManage: boolean
   limit?: number
   onChange: () => void
 }
 
-function events(occurrences: RecordItem[], agreements: RecordItem[], payments: RecordItem[]) {
+function events(occurrences: RecordItem[], agreements: RecordItem[], payments: RecordItem[], messages: Message[] = []) {
   const list: Event[] = occurrences.map((o) => ({
     key: o.id,
     at: String(o.at || o.created_at),
@@ -83,6 +86,16 @@ function events(occurrences: RecordItem[], agreements: RecordItem[], payments: R
         text: String(a.break_note || ''),
       })
   }
+  for (const m of messages)
+    for (const e of m.events)
+      list.push({
+        key: `${m.id}-${e.id}`,
+        at: e.at,
+        kind: 'mensagem',
+        title: `E-mail: ${stateLabels[e.state]?.toLowerCase()}`,
+        text: [m.subject, `para ${m.contact_value}`, e.detail,
+          e.external ? 'depende de confirmação do provedor' : 'registrado pela aplicação'].filter(Boolean).join(' · '),
+      })
   for (const p of payments)
     list.push({
       key: p.id,
@@ -104,7 +117,7 @@ export function Timeline(props: Props) {
   const [error, setError] = useState('')
   const supervisor = ['admin', 'supervisor'].includes(user?.role || '')
   const term = search.trim().toLocaleLowerCase('pt-BR')
-  const filtered = events(props.occurrences, props.agreements, props.payments).filter(
+  const filtered = events(props.occurrences, props.agreements, props.payments, props.messages).filter(
     (e) =>
       (!kind || e.kind === kind) &&
       (!term || `${e.title} ${e.text}`.toLocaleLowerCase('pt-BR').includes(term)),

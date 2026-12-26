@@ -1,5 +1,17 @@
 # Estado do build — 01/11/2026
 
+## Mensagens por e-mail com provedor simulado (etapa 6A) — 26/12/2026
+
+Na ficha do cliente, aba Mensagens: cria rascunho de e-mail para um e-mail cadastrado do cliente (contrato opcional; texto livre ou modelo "Primeiro contato"/"Lembrete", que grava a chave e a versão do modelo e preenche nome e saldo em aberto). O rascunho é editável; também após uma falha, para corrigir endereço ou texto antes de nova tentativa.
+
+Estados e quem os prova: rascunho e tentativa de envio são registrados pela aplicação; aceita pelo provedor, entregue, falha e resposta do cliente dependem do provedor, e a linha do tempo marca cada evento como "registrado pela aplicação" ou "depende de confirmação do provedor". O provedor é simulado: aceita qualquer endereço, menos o domínio de teste `@falha.example`, que recusa. Entrega, falha posterior e resposta são acionadas à mão por admin ou supervisor nos botões "Demonstração". Nada sai do ambiente.
+
+Regras: contato bloqueado ou inativo impede a tentativa, mesmo que tenha sido bloqueado depois do rascunho; o mesmo evento do provedor repetido (mesmo identificador ou mesmo estado na tentativa) não gera evento novo; evento fora de ordem é recusado; nova tentativa após falha mantém todo o histórico, numerado por tentativa. "Abrir no aplicativo de e-mail" é só um link e não registra envio. Cada ação gera auditoria; o operador só mexe em clientes da sua carteira.
+
+Passaram 82 testes do backend (6 novos) e `npm run build`. Conferida no Edge como admin: rascunho por modelo, envio, entrega, resposta e linha do tempo da ficha.
+
+Fora desta entrega: provedor real, webhook assinado, anexos, modelo de proposta (só uma simulação válida pode dar valores ao texto) e envio em lote.
+
 ## Campanhas de negociação — 26/12/2026
 
 O admin cria campanhas (menu Financeiro > Campanhas) com credor (ou todos), vigência, faixa de atraso, precedência e as condições que substituem as do credor: multa, juros, honorários, tetos de desconto por componente, entrada mínima, máximo de parcelas e parcela mínima. Os limites são os mesmos da regra do credor. A campanha nasce inativa; supervisor consulta e compara, só o admin altera.
