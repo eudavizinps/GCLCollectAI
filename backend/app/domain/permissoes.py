@@ -72,7 +72,7 @@ def visible_records(db: dict, resource: str, user: dict) -> list[dict]:
             if item.get("customer_id") in customers
             and (not item.get("portfolio_id") or item.get("portfolio_id") in portfolios)
         ]
-    if resource in ("occurrences", "negotiations", "agreements", "payments"):
+    if resource in ("occurrences", "negotiations", "agreements", "payments", "payment_instruments"):
         return [item for item in items if item.get("customer_id") in customers]
     if resource == "ai_executions":
         return [
