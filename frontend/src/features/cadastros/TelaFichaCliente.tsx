@@ -12,6 +12,7 @@ import { qualificationLabels, stageLabels, tagSuggestions } from './classificaca
 import { AttendancePanel } from '../cobrancas/PainelAtendimento'
 import { Timeline } from './LinhaDoTempo'
 import { MessagesPanel, type Message } from './PainelMensagens'
+import { InstrumentList, type Instrument } from '../financeiro/InstrumentosPix'
 import { Suspension, type SuspensionData } from './Suspensao'
 import { ContactList, ReferenceList, usablePhones, type Contact, type Reference } from './PainelContatos'
 
@@ -26,6 +27,7 @@ type CustomerRecord = {
   payments: RecordItem[]
   occurrences: RecordItem[]
   messages: Message[]
+  payment_instruments: Instrument[]
   summary: {
     balance: string; paid: string; total: string
     due_date: string | null; delay_days: number; status: string; stage: string
@@ -356,7 +358,7 @@ export function CustomerRecordPage({ id }: { id: string }) {
           </Panel>
           <Panel title="Últimos Pagamentos" icon={CreditCard} action={tab === 'overview' && <button onClick={() => setTab('contracts')}>Ver todos</button>}>
             {payments.length ? <div className="customer-record-table-scroll"><table><thead><tr><th>Data</th><th>Valor</th><th>Forma</th><th>Status</th></tr></thead><tbody>
-              {(tab === 'overview' ? payments.slice(0, 3) : payments).map((payment) => <tr key={payment.id}><td>{date(payment.confirmed_at || payment.created_at)}</td><td>{money(payment.amount)}</td><td>{text(payment.method)}</td><td>{statusLabel[String(payment.status)] || text(payment.status)}</td></tr>)}
+              {(tab === 'overview' ? payments.slice(0, 3) : payments).map((payment) => <tr key={payment.id}><td>{date(payment.confirmed_at || payment.created_at)}</td><td>{money(payment.amount)}</td><td>{text(payment.method)} · lançamento interno</td><td>{statusLabel[String(payment.status)] || text(payment.status)}</td></tr>)}
             </tbody></table></div> : <p className="customer-record-empty">Nenhum pagamento registrado.</p>}
           </Panel>
         </>}
@@ -364,6 +366,9 @@ export function CustomerRecordPage({ id }: { id: string }) {
           {agreements.length ? <div className="customer-record-table-scroll"><table><thead><tr><th>Número</th><th>Total</th><th>Pago</th><th>Em aberto</th><th>Status</th></tr></thead><tbody>
             {agreements.map((agreement) => <tr key={agreement.id}><td>{text(agreement.number)}</td><td>{money(agreement.total)}</td><td>{money(agreement.paid)}</td><td>{money(agreement.balance)}</td><td>{statusLabel[String(agreement.status)] || text(agreement.status)}</td></tr>)}
           </tbody></table></div> : <p className="customer-record-empty">Nenhum acordo registrado.</p>}
+        </Panel>}
+        {tab === 'agreements' && <Panel title="Instrumentos de cobrança (Pix simulado)" icon={CreditCard}>
+          <InstrumentList items={record.payment_instruments || []} />
         </Panel>}
       </div>
 

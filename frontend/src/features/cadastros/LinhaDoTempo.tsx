@@ -102,7 +102,7 @@ function events(occurrences: RecordItem[], agreements: RecordItem[], payments: R
       at: String(p.confirmed_at || p.created_at),
       kind: 'pagamento',
       title: `Pagamento ${paymentLabels[String(p.status)] ?? p.status}`,
-      text: `${money(p.amount)} · ${p.method}`,
+      text: `${money(p.amount)} · ${p.method} · lançamento interno`,
     })
   return list.sort(
     (a, b) =>

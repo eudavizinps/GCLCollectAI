@@ -7,6 +7,7 @@ import { downloadCsv, fetchAll, get, post, type Paged, type RecordItem } from '.
 import { useAuth } from '../../app/ContextoAutenticacao'
 import { AgreementSchedule, frequencies, Proposal } from './PropostaAcordo'
 import { NegotiationCustomerPicker } from './SeletorClienteNegociacao'
+import { AgreementPix, PixQuery } from './InstrumentosPix'
 import { CampaignNote, Comparison, LimitsSummary, TitleBreakdown, type Applied, type Limits, type Scenario } from './ApoioSimulacao'
 
 type TitleSelection = {
@@ -730,10 +731,12 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
             )}
           </div>
         )}
+        {section === 'agreements' && <AgreementPix key={detail.id} agreement={detail} />}
         {section === 'payments' && (
           <div className="panel">
             <h2>Pagamento demonstrativo</h2>
             <p>Nenhuma transação bancária real foi executada.</p>
+            <p>Origem: lançamento interno, registrado por um usuário. Não veio de um instrumento de cobrança.</p>
             <div className="inline-actions">
               {detail.status === 'pending' && supervisor && (
                 <button
@@ -857,6 +860,7 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
           </button>
         </form>
       )}
+      {section === 'payments' && <PixQuery />}
       <div className="panel table-panel">
         {items.length === 0 ? (
           <EmptyState />

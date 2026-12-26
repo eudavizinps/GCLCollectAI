@@ -12,6 +12,7 @@ from app.domain.comum import audit, get_scoped, is_suspended, new_id, now, scope
 from app.domain.contacts import contacts_of
 from app.domain.permissoes import operator_portfolio_ids, operator_team_id, visible_records
 from app.domain.promessas import BR_TZ, local_day as _local_day, reconcile_promises
+from app.modules.instrumentos import with_status
 
 router = APIRouter(tags=["customers"])
 PRIORITY_TAG = "prioridade"
@@ -134,7 +135,7 @@ def customer_record(customer_id: str, user: dict = Depends(current_user)):
     )
     related = {
         resource: [item for item in scoped(db, resource, tenant_id) if item.get("customer_id") == customer_id]
-        for resource in ("contracts", "receivables", "agreements", "payments", "occurrences", "messages")
+        for resource in ("contracts", "receivables", "agreements", "payments", "occurrences", "messages", "payment_instruments")
     }
     titles = related["receivables"]
     open_titles = [item for item in titles if Decimal(str(item.get("balance", "0"))) > 0]
@@ -156,6 +157,7 @@ def customer_record(customer_id: str, user: dict = Depends(current_user)):
     )
     assessments = reconcile_promises(related["occurrences"], related["payments"], datetime.now(BR_TZ).date().isoformat())
     related["occurrences"] = [{**o, **assessments.get(o["id"], {})} for o in related["occurrences"]]
+    related["payment_instruments"] = [with_status(i) for i in related["payment_instruments"]]
     for resource in ("contracts", "receivables", "agreements", "payments", "occurrences"):
         related[resource].sort(key=lambda item: item.get("at", item.get("created_at", "")), reverse=True)
     return {

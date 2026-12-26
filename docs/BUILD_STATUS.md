@@ -1,5 +1,17 @@
 # Estado do build — 01/11/2026
 
+## Instrumento de cobrança Pix, modelo e consulta (etapa 7A) — 26/12/2026
+
+No acordo ativo, "Cobrança por Pix (simulado)" gera um instrumento vinculado a uma parcela: valor em aberto da parcela naquele momento, vencimento, expiração (3 dias depois do vencimento, ou de hoje se já venceu), referência externa fictícia, texto "copia e cola" fictício (`PIX-SIMULADO-...`, não é código de pagamento real), origem `simulado`, situação e última atualização. Situações: aguardando pagamento, expirado e cancelado; a expiração é lida da data, sem rotina que a grave. Uma parcela só tem um Pix aguardando pagamento por vez; cancelar libera gerar outro. Parcela paga e acordo inativo não geram.
+
+Gerar ou cancelar não altera saldo do acordo, parcela, títulos nem pagamentos (conferido por teste). Não existe liquidação nem conciliação: um pagamento continua entrando só pelo lançamento interno, agora identificado como tal na linha do tempo, na tabela de pagamentos da ficha e no detalhe do pagamento.
+
+Onde ver: no acordo (gerar, listar, cancelar), na aba Acordos da ficha (somente leitura) e em Pagamentos > "Instrumentos de cobrança", com filtros por cliente (nome), contrato (número) e situação. Operador só vê e gera nas carteiras da sua equipe; cada geração e cancelamento gera auditoria.
+
+Passaram 87 testes do backend (5 novos) e `npm run build`. Conferida no Edge como admin: gerar, ver na lista, consulta por situação, aba da ficha e cancelar.
+
+Fica para a etapa 7B: retorno do provedor, liquidação validada que altera o saldo uma vez, divergência de valor, pagamento parcial, estorno, notificação duplicada e vínculo não encontrado.
+
 ## Mensagens por e-mail com provedor simulado (etapa 6A) — 26/12/2026
 
 Na ficha do cliente, aba Mensagens: cria rascunho de e-mail para um e-mail cadastrado do cliente (contrato opcional; texto livre ou modelo "Primeiro contato"/"Lembrete", que grava a chave e a versão do modelo e preenche nome e saldo em aberto). O rascunho é editável; também após uma falha, para corrigir endereço ou texto antes de nova tentativa.
