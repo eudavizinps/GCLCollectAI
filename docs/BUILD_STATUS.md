@@ -1,5 +1,17 @@
 # Estado do build — 01/11/2026
 
+## Campanhas de negociação — 26/12/2026
+
+O admin cria campanhas (menu Financeiro > Campanhas) com credor (ou todos), vigência, faixa de atraso, precedência e as condições que substituem as do credor: multa, juros, honorários, tetos de desconto por componente, entrada mínima, máximo de parcelas e parcela mínima. Os limites são os mesmos da regra do credor. A campanha nasce inativa; supervisor consulta e compara, só o admin altera.
+
+Como vale: a campanha ativa cuja vigência (lida hoje), credor e faixa de atraso (lida na data do cálculo) servem ao título substitui a regra do credor naquele título. Se mais de uma serve, vence a de maior precedência; em empate, a de credor específico e depois a mais recente. A tela mostra a campanha aplicada, a versão e por que ela venceu, na lista de limites e no detalhe da proposta. Em propostas com vários títulos continua valendo o limite mais apertado entre eles.
+
+Versão: mudar condições, vigência, credor, faixa, precedência ou o público gera versão nova; só o nome não. Cada proposta grava a campanha, a versão, as condições e a explicação usadas no cálculo; alterar a campanha depois não muda a proposta nem o acordo já feitos (o aceite usa os valores gravados). Uma contraproposta recalcula com as campanhas de hoje.
+
+Comparação: com o mesmo cliente e os mesmos títulos, a tela mostra duas políticas lado a lado (regra do credor ou qualquer campanha, mesmo inativa): valor atualizado, limites e, por título, se a campanha vale ou por que não. Não grava nada.
+
+Passaram 76 testes do backend (7 novos) e `npm run build`. Conferida no Edge como admin: criar, ativar, comparar e ver a campanha aplicada na nova negociação.
+
 ## Régua: execução, versão e histórico — 26/12/2026
 
 Admin e supervisor salvam a pesquisa atual como regra "marcar como prioridade", com nome, janela de horário (Brasília), responsável e versão. Editar condições, janela ou responsável gera uma versão nova; mudar só o nome não. A regra pode ser pausada e retomada: pausada, não executa.

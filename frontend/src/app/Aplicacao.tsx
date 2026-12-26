@@ -35,6 +35,9 @@ const QueuePage = lazy(() =>
 const FinancePage = lazy(() =>
   import('../features/financeiro/TelaFinanceiro').then((m) => ({ default: m.FinancePage })),
 )
+const CampaignsPage = lazy(() =>
+  import('../features/financeiro/TelaCampanhas').then((m) => ({ default: m.CampaignsPage })),
+)
 const AIPage = lazy(() => import('../features/agentes_ia/TelaAgentesIA').then((m) => ({ default: m.AIPage })))
 const ReportsPage = lazy(() =>
   import('../features/relatorios/TelaRelatorios').then((m) => ({ default: m.ReportsPage })),
@@ -68,6 +71,7 @@ function AppContent() {
   if (path.startsWith('/app/negociacoes')) return <FinancePage key={path + search} section="negotiations" />
   if (path.startsWith('/app/acordos')) return <FinancePage section="agreements" />
   if (path.startsWith('/app/pagamentos')) return <FinancePage section="payments" />
+  if (path.startsWith('/app/campanhas')) return <CampaignsPage />
   if (path.startsWith('/app/ia')) return <AIPage />
   if (path.startsWith('/app/relatorios')) return <ReportsPage />
   if (path.startsWith('/app/analytics')) return <AnalyticsPage />

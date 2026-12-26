@@ -7,7 +7,7 @@ import { downloadCsv, fetchAll, get, post, type Paged, type RecordItem } from '.
 import { useAuth } from '../../app/ContextoAutenticacao'
 import { AgreementSchedule, frequencies, Proposal } from './PropostaAcordo'
 import { NegotiationCustomerPicker } from './SeletorClienteNegociacao'
-import { Comparison, LimitsSummary, TitleBreakdown, type Limits, type Scenario } from './ApoioSimulacao'
+import { CampaignNote, Comparison, LimitsSummary, TitleBreakdown, type Applied, type Limits, type Scenario } from './ApoioSimulacao'
 
 type TitleSelection = {
   customer: { id: string; name: string }
@@ -21,6 +21,7 @@ export type Simulation = {
   fees: string
   updated: string
   discount: string
+  campaigns?: Applied[]
   titles: {
     receivable_id: string
     number: string
@@ -148,11 +149,11 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
     if (!creating || !chosenKey) return
     let active = true
     const query = chosenKey.split(',').map((id) => `ids=${encodeURIComponent(id)}`).join('&')
-    get<Limits>(`/customers/${encodeURIComponent(customerId)}/negotiation-limits?${query}`)
+    get<Limits>(`/customers/${encodeURIComponent(customerId)}/negotiation-limits?${query}${calcDate ? `&calc_date=${calcDate}` : ''}`)
       .then((data) => { if (active) setLimits(data) })
       .catch((err) => { if (active) setError(err.message) })
     return () => { active = false }
-  }, [chosenKey, customerId, creating, titlesRevision])
+  }, [chosenKey, customerId, creating, titlesRevision, calcDate])
   useEffect(() => {
     if (!creating || !customerId) return
     let active = true
@@ -477,6 +478,8 @@ export function FinancePage({ section }: { section: 'negotiations' | 'agreements
                 ))}
             </div>
             {limits && <LimitsSummary limits={limits} calcDate={calcDate || new Date().toLocaleDateString('sv-SE')} />}
+            {limits && <CampaignNote campaigns={limits.campaigns}
+              numbers={Object.fromEntries((selection?.titles ?? []).map((t) => [t.id, String(t.number)]))} />}
             <div className="form-actions">
               <button
                 className="secondary-button"

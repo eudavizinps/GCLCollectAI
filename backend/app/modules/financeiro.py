@@ -13,7 +13,7 @@ from app.domain.financial import (
     APPROVAL_PCT,
     reserved_titles,
     strictest,
-    title_rules,
+    title_policies,
     title_creditors,
     unavailable_reason,
     break_agreement,
@@ -58,15 +58,19 @@ def negotiation_titles(customer_id: str, user: dict = Depends(current_user)):
 
 
 @router.get("/customers/{customer_id}/negotiation-limits")
-def negotiation_limits(customer_id: str, ids: list[str] = Query(), user: dict = Depends(current_user)):
+def negotiation_limits(
+    customer_id: str, ids: list[str] = Query(), user: dict = Depends(current_user), calc_date: date | None = None
+):
     db = read()
     customer = require_customer_access(db, user, customer_id)
     titles = [t for t in visible_records(db, "receivables", user)
               if t["customer_id"] == customer_id and t["id"] in ids]
     if len(titles) != len(set(ids)):
         raise HTTPException(404, "Título não encontrado para este cliente")
-    limits = strictest(title_rules(db, user["tenant_id"], customer, titles))
-    return {**{key: str(value) for key, value in limits.items()}, "approval_pct": str(APPROVAL_PCT)}
+    policies = title_policies(db, user["tenant_id"], customer, titles, calc_date=calc_date)
+    limits = strictest([rules for rules, _ in policies])
+    return {**{key: str(value) for key, value in limits.items()}, "approval_pct": str(APPROVAL_PCT),
+            "campaigns": [applied for _, applied in policies if applied]}
 
 
 def simulate_selection(db: dict, user: dict, payload: SimulationInput):
