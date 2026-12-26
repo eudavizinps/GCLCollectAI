@@ -10,6 +10,7 @@ import { useAuth } from '../../app/ContextoAutenticacao'
 import { qualificationLabels, stageLabels, tagSuggestions } from './classificacao'
 import { Distribution } from './Distribuicao'
 import { RulePreview } from './PreviaRegua'
+import { SavedRules } from './RegrasFila'
 
 type Filters = {
   q: string
@@ -333,6 +334,8 @@ export function CustomerSearchPage() {
   const first = total ? (page - 1) * size + 1 : 0
   const last = Math.min(page * size, total)
 
+  const ruleFilters = Object.fromEntries(
+    Object.entries(applied).filter(([key, value]) => value && !(key === 'name' && applied.q === applied.name)))
   return <div className="customer-search-page">
     <div className="customer-page-heading">
       <span className="customer-heading-icon"><UsersRound size={28} /></span>
@@ -425,8 +428,8 @@ export function CustomerSearchPage() {
 
     {user?.role !== 'operator' && <Distribution portfolios={portfolios} operators={allOperators}
       onApplied={() => setApplied({ ...applied })} />}
-    {user?.role !== 'operator' && hasSearched && <RulePreview filters={Object.fromEntries(
-      Object.entries(applied).filter(([key, value]) => value && !(key === 'name' && applied.q === applied.name)))} />}
+    {user?.role !== 'operator' && hasSearched && <RulePreview filters={ruleFilters} />}
+    {user?.role !== 'operator' && <SavedRules filters={hasSearched ? ruleFilters : {}} />}
 
     {error && !hasSearched && <div className="error-banner" role="alert">{error}</div>}
     {hasSearched && <section className="customer-results-panel" aria-label="Resultado da pesquisa">
