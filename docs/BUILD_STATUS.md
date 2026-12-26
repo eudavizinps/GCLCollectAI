@@ -1,8 +1,18 @@
 # Estado do build — 01/11/2026
 
+## Régua: execução, versão e histórico — 26/12/2026
+
+Admin e supervisor salvam a pesquisa atual como regra "marcar como prioridade", com nome, janela de horário (Brasília), responsável e versão. Editar condições, janela ou responsável gera uma versão nova; mudar só o nome não. A regra pode ser pausada e retomada: pausada, não executa.
+
+A execução é manual ("Executar agora"). Ela refaz a busca no momento da ação e reavalia cada cliente dentro da gravação: quem foi suspenso, finalizado, marcado como não ligar, quitado ou ficou sem equipe entre a prévia e a execução sai da regra. Cada execução grava a versão, as condições usadas e, por cliente, o resultado: aplicada, já era prioridade, repetida no período, fora da regra (com o motivo) ou falhou (por exemplo, cliente com 10 marcadores). Repetir a execução no mesmo dia não aplica de novo ao mesmo cliente. Cada marcação gera auditoria.
+
+Não há agendador: a regra não roda sozinha, e "interromper execuções futuras" significa pausar. Período de repetição = dia. Janela não atravessa a meia-noite. Não há exclusão de regra nem ação além de marcar prioridade.
+
+Passaram 69 testes do backend (5 novos) e `npm run build`. Conferida no Edge como admin: salvar, executar, repetir (3 aplicadas, depois 3 repetidas), histórico e pausa.
+
 ## Régua: prévia de regra de fila — 18/12/2026
 
-Na pesquisa de clientes, admin e supervisor simulam a regra "marcar como prioridade" sobre os filtros aplicados: quantos entrariam, quantos já são prioridade, exclusões por motivo (suspenso, finalizado, não ligar, sem saldo, carteira sem equipe) e exemplos. A prévia não grava nada e não há execução nesta entrega. Ficam para depois: janela de horário, responsável, execução com histórico, mensagens (etapa 6) e meios de pagamento (etapa 7).
+Na pesquisa de clientes, admin e supervisor simulam a regra "marcar como prioridade" sobre os filtros aplicados: quantos entrariam, quantos já são prioridade, exclusões por motivo (suspenso, finalizado, não ligar, sem saldo, carteira sem equipe) e exemplos. A prévia não grava nada. Execução, janela, responsável e histórico vieram em 26/12/2026; ficam para depois mensagens (etapa 6) e meios de pagamento (etapa 7).
 
 Passaram 64 testes do backend e `npm run build`. Conferida no Edge como admin; operador recebe 403.
 
