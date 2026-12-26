@@ -68,6 +68,7 @@ O perfil `superadmin` permanece no código legado, mas não pode iniciar sessão
 | Simulação a partir da ficha, limites antecipados e comparação de duas condições | Implementado | `frontend/src/features/financeiro` e `GET /customers/{id}/negotiation-limits` |
 | Prévia de regra de fila sobre a pesquisa (sem execução) | Implementado | `backend/app/modules/regua.py` e `frontend/src/features/cadastros/PreviaRegua.tsx` |
 | Regras de fila salvas: versão, janela, responsável, execução manual reavaliada, histórico e pausa (sem agendador) | Implementado | `backend/app/modules/regua.py` e `frontend/src/features/cadastros/RegrasFila.tsx` |
+| Mensagens por e-mail com estados verificáveis e provedor simulado (rascunho, tentativa, aceita, entregue, falha, resposta) | Implementado | `backend/app/modules/comunicacao.py` e `frontend/src/features/cadastros/PainelMensagens.tsx` |
 | Campanhas versionadas por credor, atraso e vigência, com precedência, comparação de políticas e versão gravada na proposta | Implementado | `backend/app/domain/campanhas.py`, `backend/app/modules/campanhas.py` e `frontend/src/features/financeiro/TelaCampanhas.tsx` |
 | Composição por título no aceite, centavos, calendário por credor e validade da proposta | Implementado | `backend/app/domain/financial.py` e `backend/app/modules/financeiro.py` |
 | Agentes demonstrativos com títulos, condições comparadas e rascunhos por finalidade | Implementado | `backend/app/modules/assistente.py` e `frontend/src/features/agentes_ia` |

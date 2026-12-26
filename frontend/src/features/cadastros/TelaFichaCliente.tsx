@@ -11,6 +11,7 @@ import { useAuth } from '../../app/ContextoAutenticacao'
 import { qualificationLabels, stageLabels, tagSuggestions } from './classificacao'
 import { AttendancePanel } from '../cobrancas/PainelAtendimento'
 import { Timeline } from './LinhaDoTempo'
+import { MessagesPanel, type Message } from './PainelMensagens'
 import { Suspension, type SuspensionData } from './Suspensao'
 import { ContactList, ReferenceList, usablePhones, type Contact, type Reference } from './PainelContatos'
 
@@ -24,13 +25,14 @@ type CustomerRecord = {
   agreements: RecordItem[]
   payments: RecordItem[]
   occurrences: RecordItem[]
+  messages: Message[]
   summary: {
     balance: string; paid: string; total: string
     due_date: string | null; delay_days: number; status: string; stage: string
   }
 }
 
-type Tab = 'overview' | 'registration' | 'contracts' | 'agreements' | 'occurrences' | 'documents'
+type Tab = 'overview' | 'registration' | 'contracts' | 'agreements' | 'occurrences' | 'messages' | 'documents'
 
 const tabs: { key: Tab; label: string; icon: typeof UserRound }[] = [
   { key: 'overview', label: 'Visão Geral', icon: LayoutGrid },
@@ -38,6 +40,7 @@ const tabs: { key: Tab; label: string; icon: typeof UserRound }[] = [
   { key: 'contracts', label: 'Contratos / Débitos', icon: FileText },
   { key: 'agreements', label: 'Acordos', icon: Handshake },
   { key: 'occurrences', label: 'Ocorrências', icon: MessageCircle },
+  { key: 'messages', label: 'Mensagens', icon: Mail },
   { key: 'documents', label: 'Documentos', icon: Paperclip },
 ]
 
@@ -197,7 +200,7 @@ export function CustomerRecordPage({ id }: { id: string }) {
   if (loading && !record) return <LoadingState />
   if (!record) return <ErrorState message={error || 'Cliente não encontrado.'} />
 
-  const { customer, summary, contracts, receivables, agreements, payments, occurrences } = record
+  const { customer, summary, contracts, receivables, agreements, payments, occurrences, messages } = record
   const firstContract = contracts[0]
   const initials = String(customer.name || 'C').split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
   const contacts = (customer.contacts || []) as Contact[]
@@ -373,9 +376,13 @@ export function CustomerRecordPage({ id }: { id: string }) {
             <Link to={`/app/ia/comunicacao?customer_id=${id}`}>Gerar abordagem</Link>
           </div> : <p className="customer-record-note">A execução dos agentes fica disponível para a equipe responsável pela carteira.</p>}
         </Panel>}
+        {tab === 'messages' && <Panel title="Mensagens por e-mail" icon={Mail}>
+          <MessagesPanel customerId={id} contacts={contacts} contracts={contracts} messages={messages || []}
+            canManage={manage} supervisor={user?.role !== 'operator'} onChange={() => setRefresh((value) => value + 1)} />
+        </Panel>}
         {show('occurrences') && <Panel title="Linha do tempo" icon={ClipboardList}
           action={occurrences.length > 0 && <button onClick={() => downloadCsv('ocorrencias-cliente.csv', occurrences)}><Download size={15} /> Exportar</button>}>
-          <Timeline occurrences={occurrences} agreements={agreements} payments={payments} canManage={manage}
+          <Timeline occurrences={occurrences} agreements={agreements} payments={payments} messages={messages} canManage={manage}
             limit={tab === 'overview' ? 4 : undefined} onChange={() => setRefresh((value) => value + 1)} />
           {manage && <Link className="customer-record-new" to={`/app/cobrancas/ocorrencias/novo?customer_id=${id}`}><Plus size={18} /> Nova Ocorrência</Link>}
         </Panel>}
